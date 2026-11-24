@@ -1,0 +1,11 @@
+{
+	"name": "Unity.EasyECS.CodeGen",
+	"includePlatforms": ["Editor"],
+	"overrideReferences": true,
+	"precompiledReferences": ["Unity.Burst.Cecil.dll", "Unity.Burst.Cecil.Rocks.dll"],
+	"autoReferenced": false,
+	"defineConstraints": ["EASYECS_BURST_CODEGEN"],
+	"versionDefines": [
+		{ "name": "com.unity.burst", "expression": "1.8.0", "define": "EASYECS_BURST_CODEGEN" }
+	]
+}

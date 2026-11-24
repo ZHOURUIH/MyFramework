@@ -571,8 +571,19 @@ namespace ECSSourceGenerator
 			builder.AppendLine("\tpublic int GetOrAddIndex(TKey key) => GetOrAddIndex(key, default(" + fullTypeName + "));");
 			builder.AppendLine("\tpublic int GetOrAddIndex(TKey key, " + fullTypeName + " value) { if (mIndexMap.TryGetValue(key, out int index)) return index; return addValue(key, value); }");
 			builder.AppendLine("\tpublic bool ContainsValue(" + fullTypeName + " value) { var comparer = global::System.Collections.Generic.EqualityComparer<" + fullTypeName + ">.Default; for (int i = 0; i < mValues.Count; ++i) if (comparer.Equals(mValues.Get(i), value)) return true; return false; }");
-			builder.AppendLine("\tpublic bool Remove(TKey key) { return removeValue(key, out _); }");
-			builder.AppendLine("\tpublic bool Remove(TKey key, out " + fullTypeName + " value) { return removeValue(key, out value); }");
+			builder.AppendLine("\tpublic bool Remove(TKey key)");
+			builder.AppendLine("\t{");
+			builder.AppendLine("\t\tif (!mIndexMap.Remove(key, out int index)) return false;");
+			builder.AppendLine("\t\tremoveValueAt(index);");
+			builder.AppendLine("\t\treturn true;");
+			builder.AppendLine("\t}");
+			builder.AppendLine("\tpublic bool Remove(TKey key, out " + fullTypeName + " value)");
+			builder.AppendLine("\t{");
+			builder.AppendLine("\t\tif (!mIndexMap.Remove(key, out int index)) { value = default(" + fullTypeName + "); return false; }");
+			builder.AppendLine("\t\tvalue = mValues.Get(index);");
+			builder.AppendLine("\t\tremoveValueAt(index);");
+			builder.AppendLine("\t\treturn true;");
+			builder.AppendLine("\t}");
 			builder.AppendLine("\tpublic void Clear() { if (mValues.Count == 0) return; global::System.Array.Clear(mKeys, 0, mValues.Count); mIndexMap.Clear(); mValues.Clear();");
 			builder.AppendLine("#if UNITY_EDITOR");
 			builder.AppendLine("\t\t++mVersion;");
@@ -663,14 +674,20 @@ namespace ECSSourceGenerator
 			builder.AppendLine("\t\t\treturn true; }");
 			builder.AppendLine("\t\tcatch { if (mKeys != null && (uint)index < (uint)mKeys.Length) mKeys[index] = default(TKey); mIndexMap.Remove(key); throw; }");
 			builder.AppendLine("\t}");
-			builder.AppendLine("\tprivate bool removeValue(TKey key, out " + fullTypeName + " value)");
+			builder.AppendLine("\tprivate void removeValueAt(int index)");
 			builder.AppendLine("\t{");
-			builder.AppendLine("\t\tif (!mIndexMap.TryGetValue(key, out int removeIndex)) { value = default(" + fullTypeName + "); return false; }");
-			builder.AppendLine("\t\tvalue = mValues.Get(removeIndex); int lastIndex = mValues.Count - 1; TKey lastKey = mKeys[lastIndex]; mIndexMap.Remove(key); mValues.RemoveAtSwapBack(removeIndex); if (removeIndex != lastIndex) { mKeys[removeIndex] = lastKey; mIndexMap[lastKey] = removeIndex; } mKeys[lastIndex] = default(TKey);");
+			builder.AppendLine("\t\tint lastIndex = mValues.Count - 1;");
+			builder.AppendLine("\t\tmValues.RemoveAtSwapBack(index);");
+			builder.AppendLine("\t\tif (index != lastIndex)");
+			builder.AppendLine("\t\t{");
+			builder.AppendLine("\t\t\tTKey lastKey = mKeys[lastIndex];");
+			builder.AppendLine("\t\t\tmKeys[index] = lastKey;");
+			builder.AppendLine("\t\t\tmIndexMap[lastKey] = index;");
+			builder.AppendLine("\t\t}");
+			builder.AppendLine("\t\tmKeys[lastIndex] = default(TKey);");
 			builder.AppendLine("#if UNITY_EDITOR");
 			builder.AppendLine("\t\t++mVersion;");
 			builder.AppendLine("#endif");
-			builder.AppendLine("\t\treturn true;");
 			builder.AppendLine("\t}");
 			builder.AppendLine("\tprivate void ensureKeyCapacity(int minimumCapacity) { if (mKeys.Length >= minimumCapacity) return; int newCapacity = mKeys.Length < 1 ? 1 : mKeys.Length; while (newCapacity < minimumCapacity) newCapacity *= 2; global::System.Array.Resize(ref mKeys, newCapacity); }");
 			builder.AppendLine("\tpublic void Dispose() { if (mDisposed) return; mDisposed = true; mIndexMap.Clear(); mKeys = null; mValues.Dispose(); }");
@@ -4034,22 +4051,6 @@ namespace ECSSourceGenerator
 		}
 		return mCapacity;
 	}
-	public void EnsureCount(int count)
-	{
-		EnsureCount(count, default);
-	}
-	public void EnsureCount(int count, __ECS_TYPE__ value)
-	{
-		if (count <= Count)
-		{
-			return;
-		}
-		EnsureCapacity(count);
-		while (Count < count)
-		{
-			Add(value);
-		}
-	}
 	public void TrimExcess()
 	{
 		if (mDisposed)
@@ -4364,7 +4365,7 @@ namespace ECSSourceGenerator
 	}
 	public void Sort()
 	{
-		Sort(0, mCount, null);
+		__ECS_SORT_ALL__;
 	}
 	public void Sort(global::System.Collections.Generic.IComparer<__ECS_TYPE__> comparer)
 	{
@@ -4811,6 +4812,8 @@ namespace ECSSourceGenerator
 				string newBinarySearch = generateBuiltInDirectBinarySearchSource(typeName, fullTypeName, field, backend);
 				source = source.Replace(oldBinarySearch, newBinarySearch);
 			}
+			bool scalarInteger = isBuiltIn && ecsFields.Count == 1 && ecsFields[0].IsWholeValue && isIntegerColumn(ecsFields[0].Type.SpecialType);
+			source = source.Replace("__ECS_SORT_ALL__", scalarInteger ? "SortByValue()" : "Sort(0, mCount, null)");
 			builder.Append(source.TrimStart('\r', '\n').Replace("__ECS_TYPE__", fullTypeName).Replace("__ECS_LIST__", typeName + "_ECSList"));
 			if (usePermutationSort)
 			{
@@ -5101,25 +5104,84 @@ namespace ECSSourceGenerator
 	}
 ");
 			}
-			generateFieldSortMethods(builder, typeName, ecsFields);
-			generateFieldSearchMethods(builder, typeName, ecsFields);
+			generateFieldSortMethods(builder, typeName, ecsFields, backend);
+			generateFieldSearchMethods(builder, typeName, ecsFields, backend);
 		}
-		private static string generateBuiltInDirectSearchSource(string typeName, string fullTypeName, ECSField field, Backend backend)
+		private static string getColumnStorage(string typeName, Backend backend, bool unmanaged)
 		{
-			string fieldName = fieldAccess(field);
-			string valuesDeclaration;
 			if (backend == Backend.Unsafe)
 			{
-				valuesDeclaration = fullTypeName + "* values = mStorage->" + fieldName + ";";
+				return unmanaged ? "mStorage->" : "mManagedStorage.";
 			}
-			else if (backend == Backend.SafeSpan)
+			return backend == Backend.SafeSpan ? "mStorage[0]." : typeName + "StorageRegistry.getStorage(mStorageID).";
+		}
+		private static void generateEnsureCount(StringBuilder builder, string typeName, string fullTypeName, List<ECSField> ecsFields, List<ECSField> aosFields, Backend backend, bool hasSpan)
+		{
+			foreach (bool clear in new[] { true, false })
 			{
-				valuesDeclaration = fullTypeName + "[] values = mStorage[0]." + fieldName + ";";
+				builder.AppendLine("\tpublic void EnsureCount(int count" + (clear ? ")" : ", " + fullTypeName + " value)"));
+				builder.AppendLine("\t{");
+				builder.AppendLine("\t\tint first = Count;");
+				builder.AppendLine("\t\tif (count <= first)");
+				builder.AppendLine("\t\t{");
+				builder.AppendLine("\t\t\treturn;");
+				builder.AppendLine("\t\t}");
+				builder.AppendLine("\t\tEnsureCapacity(count);");
+				builder.AppendLine("\t\tint added = count - first;");
+				foreach (ECSField field in ecsFields)
+				{
+					string column = getColumnStorage(typeName, backend, field.Type.IsUnmanagedType) + fieldAccess(field);
+					appendColumnFill(builder, getTypeName(field.Type), column, clear ? null : valueFieldExpression(field, "value"),
+						backend == Backend.Unsafe && field.Type.IsUnmanagedType, hasSpan);
+				}
+				if (aosFields.Count > 0)
+				{
+					bool unmanaged = aosFields.All(field => field.Type.IsUnmanagedType);
+					string blockType = typeName + "AoSBlock";
+					string block = clear ? null : "new " + blockType + " { " +
+						string.Join(", ", aosFields.Select(field => fieldAccess(field) + " = " + valueFieldExpression(field, "value"))) + " }";
+					appendColumnFill(builder, blockType, getColumnStorage(typeName, backend, unmanaged) + "mAoS", block, backend == Backend.Unsafe && unmanaged, hasSpan);
+				}
+				builder.AppendLine("#if UNITY_EDITOR");
+				builder.AppendLine("\t\tinvalidateColumn();");
+				builder.AppendLine("#endif");
+				builder.AppendLine("\t\tmCount = count;");
+				builder.AppendLine("\t}");
+			}
+		}
+		private static void appendColumnFill(StringBuilder builder, string type, string column, string value, bool native, bool hasSpan)
+		{
+			if (value == null && !native)
+			{
+				builder.AppendLine("\t\tglobal::System.Array.Clear(" + column + ", first, added);");
+			}
+			else if (hasSpan)
+			{
+				string range = column + (native ? " + first" : ", first") + ", added";
+				builder.AppendLine("\t\tnew global::System.Span<" + type + ">(" + range + ")." + (value == null ? "Clear()" : "Fill(" + value + ")") + ";");
 			}
 			else
 			{
-				valuesDeclaration = fullTypeName + "[] values = " + typeName + "StorageRegistry.getStorage(mStorageID)." + fieldName + ";";
+				builder.AppendLine("\t\t{");
+				builder.AppendLine("\t\t\tvar column = " + column + ";");
+				builder.AppendLine("\t\t\t" + type + " item = " + (value ?? "default") + ";");
+				builder.AppendLine("\t\t\tfor (int i = 0; i < added; ++i)");
+				builder.AppendLine("\t\t\t{");
+				builder.AppendLine("\t\t\t\tcolumn[first + i] = item;");
+				builder.AppendLine("\t\t\t}");
+				builder.AppendLine("\t\t}");
 			}
+		}
+
+		private static string generateBuiltInDirectSearchSource(string typeName, string fullTypeName, ECSField field, Backend backend)
+		{
+			if (isIntegerColumn(field.Type.SpecialType))
+			{
+				return "\n\tpublic bool Contains(" + fullTypeName + " value) => ContainsByValue(value);\n" +
+					"\tpublic int IndexOf(" + fullTypeName + " value) => IndexOfByValue(value);\n" +
+					"\tpublic int LastIndexOf(" + fullTypeName + " value) => LastIndexOfByValue(value);\n";
+			}
+			string valuesDeclaration = fullTypeName + (backend == Backend.Unsafe ? "* values = " : "[] values = ") + getColumnStorage(typeName, backend, true) + fieldAccess(field) + ";";
 			bool typedEquals = hasTypedEquals(field.Type);
 			string equalsPrefix = typedEquals ? string.Empty : "global::System.Collections.Generic.EqualityComparer<" + fullTypeName + "> comparer = global::System.Collections.Generic.EqualityComparer<" + fullTypeName + ">.Default;\n\t\t";
 			string equalsExpression = typedEquals ? "values[i].Equals(value)" : "comparer.Equals(values[i], value)";
@@ -5157,20 +5219,7 @@ namespace ECSSourceGenerator
 
 		private static string generateBuiltInDirectBinarySearchSource(string typeName, string fullTypeName, ECSField field, Backend backend)
 		{
-			string fieldName = fieldAccess(field);
-			string valuesDeclaration;
-			if (backend == Backend.Unsafe)
-			{
-				valuesDeclaration = fullTypeName + "* values = mStorage->" + fieldName + ";";
-			}
-			else if (backend == Backend.SafeSpan)
-			{
-				valuesDeclaration = fullTypeName + "[] values = mStorage[0]." + fieldName + ";";
-			}
-			else
-			{
-				valuesDeclaration = fullTypeName + "[] values = " + typeName + "StorageRegistry.getStorage(mStorageID)." + fieldName + ";";
-			}
+			string valuesDeclaration = fullTypeName + (backend == Backend.Unsafe ? "* values = " : "[] values = ") + getColumnStorage(typeName, backend, true) + fieldAccess(field) + ";";
 			bool typedCompareTo = hasTypedCompareTo(field.Type);
 			string compareExpression = typedCompareTo ? "values[middle].CompareTo(value)" : "global::System.Collections.Generic.Comparer<" + fullTypeName + ">.Default.Compare(values[middle], value)";
 			return "\n\tpublic int BinarySearch(" + fullTypeName + " value)\n" +
@@ -5239,8 +5288,27 @@ namespace ECSSourceGenerator
 			return false;
 		}
 
-		private static void generateFieldSortMethods(StringBuilder builder, string typeName, List<ECSField> ecsFields)
+		private static bool isIntegerColumn(SpecialType type)
 		{
+			switch (type)
+			{
+				case SpecialType.System_SByte:
+				case SpecialType.System_Byte:
+				case SpecialType.System_Int16:
+				case SpecialType.System_UInt16:
+				case SpecialType.System_Int32:
+				case SpecialType.System_UInt32:
+				case SpecialType.System_Int64:
+				case SpecialType.System_UInt64:
+				case SpecialType.System_Char:
+					return true;
+				default:
+					return false;
+			}
+		}
+		private static void generateFieldSortMethods(StringBuilder builder, string typeName, List<ECSField> ecsFields, Backend backend)
+		{
+			HashSet<SpecialType> defaultComparers = new HashSet<SpecialType>();
 			foreach (ECSField field in ecsFields)
 			{
 				string fieldType = getTypeName(field.Type);
@@ -5250,6 +5318,24 @@ namespace ECSSourceGenerator
 				string sortMethod = "SortBy" + suffix;
 				string binarySearchMethod = "BinarySearchBy" + suffix;
 				string getMethod = "getSortField_" + fieldName;
+				SpecialType specialType = field.Type.SpecialType;
+				bool directCompare = isIntegerColumn(specialType) || specialType == SpecialType.System_Boolean ||
+					specialType == SpecialType.System_Single || specialType == SpecialType.System_Double || specialType == SpecialType.System_Decimal;
+				string defaultComparer = "__ECSDefaultSortComparer_" + specialType;
+				if (directCompare && defaultComparers.Add(specialType))
+				{
+					string columnType = fieldType + (backend == Backend.Unsafe ? "*" : "[]");
+					builder.AppendLine("\tprivate readonly struct " + defaultComparer + " : IECSListIndexSortComparer");
+					builder.AppendLine("\t{");
+					builder.AppendLine("\t\tprivate readonly " + columnType + " mValues;");
+					builder.AppendLine("\t\tpublic " + defaultComparer + "(" + columnType + " values) { mValues = values; }");
+					appendAggressiveInlining(builder, 2);
+					builder.AppendLine("\t\tpublic int Compare(int leftIndex, int rightIndex)");
+					builder.AppendLine("\t\t{");
+					builder.AppendLine("\t\t\treturn mValues[leftIndex].CompareTo(mValues[rightIndex]);");
+					builder.AppendLine("\t\t}");
+					builder.AppendLine("\t}");
+				}
 				builder.AppendLine("\tprivate readonly struct " + comparerType + " : IECSListIndexSortComparer");
 				builder.AppendLine("\t{");
 				builder.AppendLine("\t\tprivate readonly " + typeName + "_ECSList mOwner;");
@@ -5284,14 +5370,25 @@ namespace ECSSourceGenerator
 				builder.AppendLine("\t\t{");
 				builder.AppendLine("\t\t\treturn;");
 				builder.AppendLine("\t\t}");
-				builder.AppendLine("\t\tif (comparer == null)");
-				builder.AppendLine("\t\t{");
-				builder.AppendLine("\t\t\tcomparer = global::System.Collections.Generic.Comparer<" + fieldType + ">.Default;");
-				builder.AppendLine("\t\t}");
 				builder.AppendLine("#if UNITY_EDITOR");
 				builder.AppendLine("\t\tinvalidateRefsRange(index, count);");
 				builder.AppendLine("\t\tinvalidateColumn();");
 				builder.AppendLine("#endif");
+				if (directCompare)
+				{
+					builder.AppendLine("\t\tif (comparer == null || comparer == global::System.Collections.Generic.Comparer<" + fieldType + ">.Default)");
+					builder.AppendLine("\t\t{");
+					builder.AppendLine("\t\t\tsortByCore(index, count, new " + defaultComparer + "(" + getColumnStorage(typeName, backend, true) + fieldAccess(field) + "));");
+					builder.AppendLine("\t\t\treturn;");
+					builder.AppendLine("\t\t}");
+				}
+				else
+				{
+					builder.AppendLine("\t\tif (comparer == null)");
+					builder.AppendLine("\t\t{");
+					builder.AppendLine("\t\t\tcomparer = global::System.Collections.Generic.Comparer<" + fieldType + ">.Default;");
+					builder.AppendLine("\t\t}");
+				}
 				builder.AppendLine("\t\tsortByCore(index, count, new " + comparerType + "(this, comparer));");
 				builder.AppendLine("\t}");
 				builder.AppendLine("\tpublic int " + binarySearchMethod + "(" + fieldType + " value)");
@@ -5336,7 +5433,7 @@ namespace ECSSourceGenerator
 				builder.AppendLine("\t}");
 			}
 		}
-		private static void generateFieldSearchMethods(StringBuilder builder, string typeName, List<ECSField> ecsFields)
+		private static void generateFieldSearchMethods(StringBuilder builder, string typeName, List<ECSField> ecsFields, Backend backend)
 		{
 			foreach (ECSField field in ecsFields)
 			{
@@ -5350,6 +5447,11 @@ namespace ECSSourceGenerator
 				string existsMethod = "ExistsBy" + suffix;
 				string findIndexMethod = "FindIndexBy" + suffix;
 				string removeAllMethod = "RemoveAllBy" + suffix;
+				bool integer = isIntegerColumn(field.Type.SpecialType) || field.Type.TypeKind == TypeKind.Enum ||
+					field.Type.SpecialType == SpecialType.System_IntPtr || field.Type.SpecialType == SpecialType.System_UIntPtr;
+				string searchSetup = integer ? "var values = " + getColumnStorage(typeName, backend, true) + fieldAccess(field) + ";" :
+					"global::System.Collections.Generic.EqualityComparer<" + fieldType + "> comparer = global::System.Collections.Generic.EqualityComparer<" + fieldType + ">.Default;";
+				string equals = integer ? "values[i] == value" : "comparer.Equals(" + getMethod + "(i), value)";
 				builder.AppendLine("\tpublic bool " + containsMethod + "(" + fieldType + " value)");
 				builder.AppendLine("\t{");
 				builder.AppendLine("\t\treturn " + indexOfMethod + "(value) >= 0;");
@@ -5360,10 +5462,10 @@ namespace ECSSourceGenerator
 				builder.AppendLine("\t\t{");
 				builder.AppendLine("\t\t\tthrow new global::System.ObjectDisposedException(\"" + typeName + "_ECSList\");");
 				builder.AppendLine("\t\t}");
-				builder.AppendLine("\t\tglobal::System.Collections.Generic.EqualityComparer<" + fieldType + "> comparer = global::System.Collections.Generic.EqualityComparer<" + fieldType + ">.Default;");
-				builder.AppendLine("\t\tfor (int i = 0; i < mCount; ++i)");
+				builder.AppendLine("\t\t" + searchSetup);
+				builder.AppendLine(integer ? "\t\tfor (int i = 0, count = mCount; i < count; ++i)" : "\t\tfor (int i = 0; i < mCount; ++i)");
 				builder.AppendLine("\t\t{");
-				builder.AppendLine("\t\t\tif (comparer.Equals(" + getMethod + "(i), value))");
+				builder.AppendLine("\t\t\tif (" + equals + ")");
 				builder.AppendLine("\t\t\t{");
 				builder.AppendLine("\t\t\t\treturn i;");
 				builder.AppendLine("\t\t\t}");
@@ -5376,10 +5478,10 @@ namespace ECSSourceGenerator
 				builder.AppendLine("\t\t{");
 				builder.AppendLine("\t\t\tthrow new global::System.ObjectDisposedException(\"" + typeName + "_ECSList\");");
 				builder.AppendLine("\t\t}");
-				builder.AppendLine("\t\tglobal::System.Collections.Generic.EqualityComparer<" + fieldType + "> comparer = global::System.Collections.Generic.EqualityComparer<" + fieldType + ">.Default;");
+				builder.AppendLine("\t\t" + searchSetup);
 				builder.AppendLine("\t\tfor (int i = mCount - 1; i >= 0; --i)");
 				builder.AppendLine("\t\t{");
-				builder.AppendLine("\t\t\tif (comparer.Equals(" + getMethod + "(i), value))");
+				builder.AppendLine("\t\t\tif (" + equals + ")");
 				builder.AppendLine("\t\t\t{");
 				builder.AppendLine("\t\t\t\treturn i;");
 				builder.AppendLine("\t\t\t}");
@@ -5491,6 +5593,7 @@ namespace ECSSourceGenerator
 		}
 		private static void generateUnsafeExtendedListHelpers(StringBuilder builder, string typeName, string fullTypeName, List<ECSField> ecsFields, List<ECSField> aosFields, bool hasSpan, bool isBuiltIn)
 		{
+			generateEnsureCount(builder, typeName, fullTypeName, ecsFields, aosFields, Backend.Unsafe, hasSpan);
 			bool directWholeValueArrayCopy = ecsFields.Count == 1 && aosFields.Count == 0 && ecsFields[0].IsWholeValue && ecsFields[0].Type.IsUnmanagedType;
 			bool hasManagedECS = ecsFields.Any(field => !field.Type.IsUnmanagedType);
 			bool hasManagedAoS = aosFields.Any(field => !field.Type.IsUnmanagedType);
@@ -6077,6 +6180,7 @@ namespace ECSSourceGenerator
 		}
 		private static void generateSafeExtendedListHelpers(StringBuilder builder, string typeName, string fullTypeName, List<ECSField> ecsFields, List<ECSField> aosFields, bool spanBackend, bool isBuiltIn)
 		{
+			generateEnsureCount(builder, typeName, fullTypeName, ecsFields, aosFields, spanBackend ? Backend.SafeSpan : Backend.SafeRegistry, spanBackend);
 			bool directWholeValueArrayCopy = ecsFields.Count == 1 && aosFields.Count == 0 && ecsFields[0].IsWholeValue;
 			bool hasManagedECS = ecsFields.Any(field => !field.Type.IsUnmanagedType);
 			bool hasManagedAoS = aosFields.Any(field => !field.Type.IsUnmanagedType);

@@ -17,7 +17,7 @@ EasyECS 是一个面向 Unity/C# 的高性能数据容器方案。
 - `BurstView`、`ScheduleBurst`、Job 依赖管理。
 - 通用 Burst Chunk：`GetChunkCount`、`GetChunkRange`、`ScheduleBurstChunk`。
 - 默认 ChunkSize 为 `8192`。
-- Burst 自动负责 SIMD 向量化，EasyECS 专注 SoA 数据布局、连续访问与 Chunk 多核并行。
+- Player 构建时可自动将普通 ECSList 数值循环交给 Burst，由 Burst 针对目标 CPU 进行向量化。
 - `EasyECS.Runtime` 不强制依赖 Unity Burst；没有 Burst 的项目仍可使用其他 EasyECS 能力。
 
 ---
@@ -637,13 +637,36 @@ EasyECS 不要求所有项目安装 Burst：
 
 有 Burst + Unsafe 后端
     -> 原 EasyECS
+       + 普通逐行数值循环自动 Burst
        + BurstView
        + Burst Job
 ```
 
 Source Generator 会根据当前编译环境选择可用能力。Unsafe + Jobs 环境下可以生成 `BurstView` / Job / Chunk 相关接口；`EasyECS.Runtime` 本身不强制引用 Unity Burst。
 
-项目安装 Burst 后，由实际业务 Job 使用 `[BurstCompile]` 即可；没有 Burst 时，EasyECS 原有 List / Dictionary / SoA / Direct 等能力不受影响。
+### 普通循环自动使用 Burst
+
+安装 Burst 1.8 或更新版本后，Player 构建可以自动加速这样的业务循环。
+
+```csharp
+for (int i = 0; i < list.Count; ++i)
+{
+	var role = list[i];
+	if (role.mHP <= 0) continue;
+	--role.mHP;
+	role.mPositionX += role.mSpeed;
+}
+```
+
+对于带 `BurstView` 的 Unsafe 列表，插件会识别从零到 `list.Count` 的 `int` 递增循环，也支持提前写 `int count = list.Count` 再用 `i < count`。当前支持同一行的数值列、数值参数和只读局部变量，以及 32/64 位整数、`float` 和 `double` 的常用算术与比较。匹配成功且达到行数门槛时，循环自动使用 Burst。常规循环的门槛是 32 行，含有可识别 `Math.Clamp` 的循环是 12 行。业务代码和自定义 asmdef 都可以沿用原有引用。
+
+`System.Math.Clamp` 支持以上数值类型，且上下限可使用常量、数值参数或循环外计算好的数值局部变量。逐行变化的上下限、上下限反转，或列表行数与缓存值不同，继续执行原循环。
+
+小列表沿用逐行访问，匹配成功时只读一次行数。Editor、关闭 Burst 的 Player 和 Safe 后端也按普通 C# 执行。涉及托管回调、结构修改、跨行访问、溢出检查或累加外部结果的循环保留原路径。
+
+主线程上的大循环还可以自动分块并行。当前访问 1～2 个数值列从 393216 行开始，访问 3 个及以上数值列从 262144 行开始。单列每块 8192 行，多列按 Unity Job 工作线程数计算块大小。这些门槛依据 Windows 桌面实测选取。插件把分块任务接到列表已有的 Job 依赖之后，等待本次更新完成再继续执行下一句。每块使用列表的原始行号，用户无需标记方法或编写 Job。
+
+后台线程、没有可用 Job 工作线程以及 WebGL 构建继续使用单线程路径。需要自行安排依赖或把等待推迟到其他工作之后，可使用下文的 Job 与 Chunk 接口。
 
 ---
 

@@ -60,6 +60,9 @@ public sealed class EasyECSRuntimeUnitTest : MonoBehaviour
 		runTest("List LocalRef修改", testListLocalRefMutation);
 		runTest("List Resize后Ref保持有效", testListRefAfterResize);
 		runTest("List Direct Column读写", testListDirectColumn);
+		runTest("List 普通数值循环与溢出行为", testNumericRowLoop);
+		runTest("List 缓存行数与 Math.Clamp", testCachedCountAndClamp);
+		runTest("List 大循环分块索引与同步结果", testParallelRowLoop);
 		runTest("List Set不使Column失效", testListSetKeepsColumnValid);
 		runTest("List RemoveAtSwapBack", testListRemoveAtSwapBack);
 		runTest("List RemoveAtSwapBack删除最后元素", testListRemoveLast);
@@ -70,6 +73,7 @@ public sealed class EasyECSRuntimeUnitTest : MonoBehaviour
 		runTest("List 大块Insert/RemoveAt移动", testListLargeStructuralMove);
 		runTest("List Insert/RemoveAt边界检查", testListInsertRemoveAtBounds);
 		runTest("List Clear后重新使用", testListClearReuse);
+		runTest("List EnsureCount追加/清零/旧Ref", testListEnsureCount);
 		runTest("List 空Clear", testListEmptyClear);
 		runTest("List AddRange数组/ECSList/自身", testListAddRange);
 		runTest("List InsertRange数组/ECSList/自身", testListInsertRange);
@@ -77,6 +81,7 @@ public sealed class EasyECSRuntimeUnitTest : MonoBehaviour
 		runTest("List Contains/IndexOf/RemoveAll", testListSearchAndRemoveAll);
 		runTest("List Reverse/Sort/BinarySearch", testListReverseSortBinarySearch);
 		runTest("List SortBy自适应策略/Range/重复Key", testListSortByPermutation);
+		runTest("字段查找与默认排序的浮点语义", testFloatColumnComparison);
 		runTest("List ByColumn Search/RemoveAll", testListByColumnSearchRemoveAll);
 		runTest("List CopyTo/ToArray/Find/Capacity", testListCopyFindCapacity);
 		runTest("List 重复Dispose", testListDoubleDispose);
@@ -89,6 +94,7 @@ public sealed class EasyECSRuntimeUnitTest : MonoBehaviour
 		runTest("Managed List 大块Insert/RemoveAt移动", testManagedListLargeStructuralMove);
 		runTest("AllManaged List Insert/RemoveAt", testAllManagedListInsertRemoveAt);
 		runTest("Managed List null字段", testManagedListNullFields);
+		runTest("Managed EnsureCount字段与引用", testManagedEnsureCount);
 		runTest("Managed List Range/Sort", testManagedListRangeSort);
 		runTest("Managed List 数组批量转换/局部区间", testManagedListArrayConversion);
 		runTest("Dictionary构造/Count/Capacity/Comparer", testDictionaryConstructor);
@@ -272,6 +278,15 @@ public sealed class EasyECSRuntimeUnitTest : MonoBehaviour
 			{
 				throw new Exception("Int_ECSDictionary SetValue/Indexer失败");
 			}
+			dict.Add(9, 400);
+			assertTrue(dict.Remove(7, out value), "Remove没有找到已有Key");
+			assertEqual(300, value, "Remove返回的不是被删除的值");
+			assertEqual(0, dict.GetIndex(9), "Remove后尾行的索引未更新");
+			assertEqual(400, dict[9], "Remove后尾行的值错误");
+			assertFalse(dict.Remove(7, out value), "Remove重复删除成功");
+			assertEqual(0, value, "Remove未命中的返回值错误");
+			assertTrue(dict.Remove(9), "删除末项失败");
+			assertEqual(0, dict.Count, "字典删除后Count错误");
 		}
 		finally
 		{
@@ -519,6 +534,138 @@ public sealed class EasyECSRuntimeUnitTest : MonoBehaviour
 		finally
 		{
 			list.Dispose();
+		}
+	}
+	private static void testNumericRowLoop()
+	{
+		var list = new EasyECSRuntimeTestData_ECSList();
+		try
+		{
+			list.EnsureCount(65, new EasyECSRuntimeTestData { mHP = 2, mSpeed = 1.5f, mID = 17 });
+			list[1].mHP = 0;
+			for (int i = 0; i < list.Count; ++i)
+			{
+				var row = list[i];
+				if (row.mHP <= 0) continue;
+				--row.mHP;
+				row.mPositionX += row.mSpeed;
+			}
+			for (int i = 0; i < list.Count; ++i)
+			{
+				var row = list.Get(i);
+				assertEqual(i == 1 ? 0 : 1, row.mHP, "按行扣血错误");
+				assertEqual(i == 1 ? 0f : 1.5f, row.mPositionX, "按行移动错误");
+				assertEqual(17, row.mID, "冷字段被修改");
+			}
+			list[1].mHP = int.MaxValue;
+			bool overflow = false;
+			try
+			{
+				for (int i = 0; i < list.Count; ++i)
+				{
+					checked { ++list[i].mHP; }
+				}
+			}
+			catch (OverflowException)
+			{
+				overflow = true;
+			}
+			assertTrue(overflow, "checked 循环应抛出溢出异常");
+			assertEqual(2, list[0].mHP, "异常前的行应已写入");
+			assertEqual(1, list[2].mHP, "异常后的行不应写入");
+		}
+		finally
+		{
+			list.Dispose();
+		}
+	}
+	private static void testParallelRowLoop()
+	{
+		const int count = 393219;
+		using (var list = new EasyECSRuntimeTestData_ECSList(count))
+		{
+			list.EnsureCount(count);
+			writeRowIndices(list);
+			int length = list.Count;
+			for (int i = 0; i < length; ++i)
+			{
+				var row = list[i];
+				if ((row.mHP & 1) == 0) continue;
+				row.mHP += i;
+				row.mPositionX = Math.Clamp(row.mPositionX + 2f, -1f, 1f);
+			}
+			for (int i = 0; i < count; ++i)
+			{
+				var row = list.Get(i);
+				bool odd = (i & 1) != 0;
+				if (row.mHP != (odd ? i + i : i) || row.mPositionX != (odd ? 1f : 0f))
+				{
+					throw new Exception("分块更新结果错误，行 " + i);
+				}
+			}
+		}
+	}
+	private static void writeRowIndices(EasyECSRuntimeTestData_ECSList list)
+	{
+		for (int i = 0; i < list.Count; ++i) list[i].mHP = i;
+	}
+	private static void testCachedCountAndClamp()
+	{
+		using (var list = new EasyECSRuntimeTestData_ECSList())
+		{
+			clampRows(list, 1f, -1f);
+			foreach (int count in new[] { 11, 12, 31 })
+			{
+				list.EnsureCount(count, new EasyECSRuntimeTestData { mPositionX = 10f });
+				clampRows(list, -1f, 1f);
+				assertEqual(1, list[count - 1].mHP, "小列表尾行未更新");
+				assertEqual(1f, list[count - 1].mPositionX, "小列表尾行限幅错误");
+				list.Clear();
+			}
+			list.EnsureCount(65, new EasyECSRuntimeTestData { mPositionX = 10f });
+			float nan = BitConverter.Int32BitsToSingle(0x7FC01234);
+			list[0].mPositionX = -0f;
+			list[1].mPositionX = nan;
+			list[2].mPositionX = float.NegativeInfinity;
+			clampRows(list, -1f, 1f);
+			assertEqual(int.MinValue, BitConverter.SingleToInt32Bits(list[0].mPositionX), "限幅应保留负零");
+			assertEqual(0x7FC01234, BitConverter.SingleToInt32Bits(list[1].mPositionX), "限幅应保留 NaN");
+			assertEqual(-1f, list[2].mPositionX, "下限错误");
+			assertEqual(1f, list[64].mPositionX, "尾部上限错误");
+			bool threw = false;
+			try
+			{
+				clampRows(list, 1f, -1f);
+			}
+			catch (ArgumentException)
+			{
+				threw = true;
+			}
+			assertTrue(threw, "上下限反转时应抛出异常");
+			assertEqual(2, list[0].mHP, "抛异常前的写入应保留");
+			assertEqual(1, list[1].mHP, "抛异常后的行不应写入");
+			growAfterCount(list);
+			assertEqual(2, list[64].mHP, "初始快照内的尾行应更新");
+			assertEqual(7, list[65].mHP, "快照之后新增的行不应更新");
+		}
+	}
+	private static void clampRows(EasyECSRuntimeTestData_ECSList list, float min, float max)
+	{
+		int count = list.Count;
+		for (int i = 0; i < count; ++i)
+		{
+			var row = list[i];
+			++row.mHP;
+			row.mPositionX = Math.Clamp(row.mPositionX, min, max);
+		}
+	}
+	private static void growAfterCount(EasyECSRuntimeTestData_ECSList list)
+	{
+		int count = list.Count;
+		list.Add(new EasyECSRuntimeTestData { mHP = 7 });
+		for (int i = 0; i < count; ++i)
+		{
+			++list[i].mHP;
 		}
 	}
 	private static void testListSetKeepsColumnValid()
@@ -808,6 +955,36 @@ public sealed class EasyECSRuntimeUnitTest : MonoBehaviour
 			assertEqual(capacity, list.Capacity, "Clear不应改变Capacity");
 			list.Add(createData(99, 999));
 			assertData(list.Get(0), 99, 999, 2.0f, 1, "Clear后重新使用失败");
+		}
+		finally
+		{
+			list.Dispose();
+		}
+	}
+	private static void testListEnsureCount()
+	{
+		EasyECSRuntimeTestData_ECSList list = new EasyECSRuntimeTestData_ECSList(1);
+		try
+		{
+			list.Add(createData(1));
+			var first = list[0];
+			list.EnsureCount(5, createData(2, 80));
+			first.mHP = 11;
+			assertData(list.Get(0), 1, 11, 2.0f, 1, "EnsureCount扩容后旧Ref错误");
+			for (int i = 1; i < 5; ++i)
+			{
+				assertData(list.Get(i), 2, 80, 2.0f, 1, "EnsureCount填充值错误");
+			}
+			list.EnsureCount(2);
+			assertEqual(5, list.Count, "EnsureCount不能缩短列表");
+			list.Clear();
+			list.Add(createData(3));
+			list.EnsureCount(5);
+			assertData(list.Get(0), 3, 100, 2.0f, 1, "EnsureCount覆盖了已有行");
+			for (int i = 1; i < 5; ++i)
+			{
+				assertData(list.Get(i), 0, 0, 0.0f, 0, "EnsureCount未清除复用槽位");
+			}
 		}
 		finally
 		{
@@ -1119,6 +1296,25 @@ public sealed class EasyECSRuntimeUnitTest : MonoBehaviour
 		finally
 		{
 			managedList.Dispose();
+		}
+	}
+	private static void testFloatColumnComparison()
+	{
+		EasyECSRuntimeTestData_ECSList list = new EasyECSRuntimeTestData_ECSList();
+		try
+		{
+			list.Add(createData(1, int.MaxValue, float.PositiveInfinity));
+			list.Add(createData(2, int.MinValue, float.NaN));
+			list.Add(createData(3, 0, float.NegativeInfinity));
+			assertEqual(1, list.IndexOfBySpeed(float.NaN), "浮点查找应匹配NaN");
+			list.SortBySpeed(0, list.Count, Comparer<float>.Default);
+			assertListIDs(list, new[] { 2, 3, 1 }, "默认浮点字段排序");
+			list.SortByHP(0, list.Count, Comparer<int>.Create((left, right) => right.CompareTo(left)));
+			assertListIDs(list, new[] { 1, 3, 2 }, "自定义整数逆序");
+		}
+		finally
+		{
+			list.Dispose();
 		}
 	}
 	private static void testListByColumnSearchRemoveAll()
@@ -1495,6 +1691,29 @@ public sealed class EasyECSRuntimeUnitTest : MonoBehaviour
 			assertTrue(list.Get(0).mName == null, "Managed Ref写回null mName失败");
 			assertTrue(list.Get(0).mPayload == null, "Managed Ref写回null mPayload失败");
 			assertTrue(list.Get(0).mModelPath == null, "Managed Ref写回null mModelPath失败");
+		}
+		finally
+		{
+			list.Dispose();
+		}
+	}
+	private static void testManagedEnsureCount()
+	{
+		EasyECSManagedRuntimeTestData_ECSList list = new EasyECSManagedRuntimeTestData_ECSList(1);
+		try
+		{
+			var first = createManagedData(1);
+			var fill = createManagedData(2, 20, "New", new object(), "Model");
+			list.Add(first);
+			list.EnsureCount(5, fill);
+			assertManagedDataEqual(first, list.Get(0), "EnsureCount已有行错误");
+			for (int i = 1; i < list.Count; ++i)
+			{
+				assertManagedDataEqual(fill, list.Get(i), "EnsureCount引用和AoS字段错误");
+			}
+			list.Clear();
+			list.EnsureCount(5);
+			assertManagedDataEqual(default, list.Get(4), "EnsureCount默认引用和数值错误");
 		}
 		finally
 		{
