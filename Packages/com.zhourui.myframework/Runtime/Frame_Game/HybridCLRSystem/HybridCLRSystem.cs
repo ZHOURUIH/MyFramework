@@ -17,6 +17,12 @@ public class HybridCLRSystem
 {
 	protected static bool mHotFixLaunching;
 	protected static bool mHotFixLaunched;
+	protected static string mLastLaunchError;                           // 最近一次热更启动失败的原因
+	protected static Assembly mLoadedHotFixAssembly;                     // 重试启动时复用已加载的热更程序集
+#if USE_HYBRID_CLR
+	protected static HashSet<string> mLoadedAOTMetadata = new();         // 已成功补充元数据的文件
+#endif
+	public static string getLastLaunchError() { return mLastLaunchError; }
 	// 项目可在解密后解码压缩传输格式；未设置时使用原始 DLL。
 	public static Func<byte[], byte[]> mDecodeHotFixAssembly;
 	public static void launchHotFix(Action errorCallback = null)
@@ -31,7 +37,23 @@ public class HybridCLRSystem
 			logErrorBase("热更逻辑正在启动中,无法重复启动");
 			return;
 		}
+		// 上次启动可能在资源初始化中途失败,重试前先回收未完成的框架。
+		mLastLaunchError = null;
+		FrameCrossParam.mHotFixStartupFailed = false;
 		mHotFixLaunching = true;
+		FrameCrossParam.mHotFixStartupError = detail => { notifyLaunchFailed(errorCallback, detail); };
+		try
+		{
+			GameEntryBase entry = GameEntryBase.getInstance();
+			entry.getFrameworkHotFix()?.destroy();
+			entry.setFrameworkHotFix(null);
+		}
+		catch (Exception e)
+		{
+			logExceptionBase(e);
+			notifyLaunchFailed(errorCallback, $"清理上一次启动状态失败: {e.GetBaseException().Message}");
+			return;
+		}
 
 		// 启动之前需要确认拷贝一下混淆密钥
 		preLaunch(() =>
@@ -53,7 +75,7 @@ public class HybridCLRSystem
 			catch (Exception e)
 			{
 				logExceptionBase(e);
-				notifyLaunchFailed(errorCallback);
+				notifyLaunchFailed(errorCallback, e.GetBaseException().Message);
 			}
 		}, errorCallback);
 	}
@@ -83,8 +105,7 @@ public class HybridCLRSystem
 			mAssetVersionSystem.getStreamingAssetsFile().get(DYNAMIC_SECRET_FILE);
 		if (sourcePath.isEmpty() || sourceInfo == null)
 		{
-			logErrorBase("找不到当前资源版本的混淆密钥:" + DYNAMIC_SECRET_FILE);
-			notifyLaunchFailed(errorCallback);
+			notifyLaunchFailed(errorCallback, "找不到当前资源版本的混淆密钥:" + DYNAMIC_SECRET_FILE);
 			return;
 		}
 		byte[] persistentBytes = openFileSync(persistentPath, false);
@@ -98,8 +119,7 @@ public class HybridCLRSystem
 		}
 		if (sourcePath == persistentPath)
 		{
-			logErrorBase("当前资源版本的缓存混淆密钥校验失败:" + DYNAMIC_SECRET_FILE);
-			notifyLaunchFailed(errorCallback);
+			notifyLaunchFailed(errorCallback, "当前资源版本的缓存混淆密钥校验失败:" + DYNAMIC_SECRET_FILE);
 			return;
 		}
 		copyFileAsync(sourcePath, persistentPath, () =>
@@ -112,8 +132,7 @@ public class HybridCLRSystem
 					copiedBytes.LongLength != sourceInfo.mFileSize ||
 					!string.Equals(generateFileMD5(copiedBytes), sourceInfo.mMD5, StringComparison.OrdinalIgnoreCase))
 				{
-					logErrorBase("混淆密钥文件拷贝后校验失败:" + DYNAMIC_SECRET_FILE);
-					notifyLaunchFailed(errorCallback);
+					notifyLaunchFailed(errorCallback, "混淆密钥文件拷贝后校验失败:" + DYNAMIC_SECRET_FILE);
 					return;
 				}
 
@@ -130,8 +149,7 @@ public class HybridCLRSystem
 				// 拷贝完并校验通过以后才更新FileList
 				if (!writeFileList(F_PERSISTENT_ASSETS_PATH, mAssetVersionSystem.generatePersistentAssetFileList()))
 				{
-					logErrorBase("混淆密钥文件列表写入失败");
-					notifyLaunchFailed(errorCallback);
+					notifyLaunchFailed(errorCallback, "混淆密钥文件列表写入失败");
 					return;
 				}
 				logBase("热更启动:混淆密钥同步并校验完成");
@@ -140,7 +158,7 @@ public class HybridCLRSystem
 			catch (Exception e)
 			{
 				logExceptionBase(e);
-				notifyLaunchFailed(errorCallback);
+				notifyLaunchFailed(errorCallback, e.GetBaseException().Message);
 			}
 		});
 #endif
@@ -167,28 +185,32 @@ public class HybridCLRSystem
 		List<string> fileNames = new();
 		foreach (string name in AOTGenericReferences.PatchedAOTAssemblyList)
 		{
-			fileNames.Add(name + ".bytes");
+			string fileName = name + ".bytes";
+			if (!mLoadedAOTMetadata.Contains(fileName))
+			{
+				fileNames.Add(fileName);
+			}
 		}
 		loadRuntimeFiles(fileNames, files, () =>
 		{
 			try
 			{
-				foreach (string name in AOTGenericReferences.PatchedAOTAssemblyList)
+				foreach (string fileName in fileNames)
 				{
-					LoadImageErrorCode err = RuntimeApi.LoadMetadataForAOTAssembly(files.get(name + ".bytes"), HomologousImageMode.SuperSet);
+					LoadImageErrorCode err = RuntimeApi.LoadMetadataForAOTAssembly(files.get(fileName), HomologousImageMode.SuperSet);
 					if (err != LoadImageErrorCode.OK)
 					{
-						logErrorBase("LoadMetadataForAOTAssembly失败:" + name + ", " + err);
-						notifyLaunchFailed(errorCallback);
+						notifyLaunchFailed(errorCallback, $"AOT 元数据加载失败: {fileName} ({err})");
 						return;
 					}
+					mLoadedAOTMetadata.Add(fileName);
 				}
 				callback?.Invoke();
 			}
 			catch (Exception e)
 			{
 				logExceptionBase(e);
-				notifyLaunchFailed(errorCallback);
+				notifyLaunchFailed(errorCallback, e.GetBaseException().Message);
 			}
 		}, errorCallback);
 #else
@@ -197,6 +219,11 @@ public class HybridCLRSystem
 	}
 	protected static void launchRuntime(Action errorCallback)
 	{
+		if (mLoadedHotFixAssembly != null)
+		{
+			launchInternal(mLoadedHotFixAssembly, errorCallback);
+			return;
+		}
 		loadMetaDataForAOT(() =>
 		{
 			Dictionary<string, byte[]> files = new();
@@ -207,11 +234,13 @@ public class HybridCLRSystem
 			}
 			loadRuntimeFiles(fileNames, files, () =>
 			{
+				string fileName = null;
 				try
 				{
 					Assembly hotfix = null;
 					foreach (var item in files)
 					{
+						fileName = item.Key;
 						byte[] assemblyBytes = decryptAES(item.Value, FrameSettings.getAESKey(), FrameSettings.getAESIV());
 						Assembly assembly = Assembly.Load(mDecodeHotFixAssembly != null ? mDecodeHotFixAssembly(assemblyBytes) : assemblyBytes);
 						if (item.Key == "HotFix.dll.bytes")
@@ -219,12 +248,13 @@ public class HybridCLRSystem
 							hotfix = assembly;
 						}
 					}
+					mLoadedHotFixAssembly = hotfix;
 					launchInternal(hotfix, errorCallback);
 				}
 				catch (Exception e)
 				{
 					logExceptionBase(e);
-					notifyLaunchFailed(errorCallback);
+					notifyLaunchFailed(errorCallback, $"{fileName}: {e.GetBaseException().Message}");
 				}
 			}, errorCallback);
 		}, errorCallback);
@@ -243,8 +273,7 @@ public class HybridCLRSystem
 				byte[] bytes = openFileSync(availableReadPath(name), true);
 				if (bytes == null)
 				{
-					logErrorBase("读取热更文件失败:" + name);
-					notifyLaunchFailed(errorCallback);
+					notifyLaunchFailed(errorCallback, "读取热更文件失败:" + name);
 					return;
 				}
 				files.add(name, bytes);
@@ -254,7 +283,7 @@ public class HybridCLRSystem
 		catch (Exception e)
 		{
 			logExceptionBase(e);
-			notifyLaunchFailed(errorCallback);
+			notifyLaunchFailed(errorCallback, e.GetBaseException().Message);
 		}
 	}
 	protected static IEnumerator loadRuntimeFilesWebGL(List<string> fileNames, Dictionary<string, byte[]> files, Action callback, Action errorCallback)
@@ -265,8 +294,7 @@ public class HybridCLRSystem
 			yield return openFileAsyncInternal(availableReadPath(name), true, (byte[] data) => { bytes = data; });
 			if (bytes == null)
 			{
-				logErrorBase("读取热更文件失败:" + name);
-				notifyLaunchFailed(errorCallback);
+				notifyLaunchFailed(errorCallback, "读取热更文件失败:" + name);
 				yield break;
 			}
 			files.add(name, bytes);
@@ -288,8 +316,7 @@ public class HybridCLRSystem
 			}
 			if (hotFixAssembly == null)
 			{
-				logErrorBase("编辑器中找不到HotFix程序集");
-				notifyLaunchFailed(errorCallback);
+				notifyLaunchFailed(errorCallback, "编辑器中找不到HotFix程序集");
 				return;
 			}
 			launchInternal(hotFixAssembly, errorCallback);
@@ -297,28 +324,25 @@ public class HybridCLRSystem
 		catch (Exception e)
 		{
 			logExceptionBase(e);
-			notifyLaunchFailed(errorCallback);
+			notifyLaunchFailed(errorCallback, e.GetBaseException().Message);
 		}
 	}
 	protected static void launchInternal(Assembly hotFixAssembly, Action errorCallback)
 	{
 		if (hotFixAssembly == null)
 		{
-			logErrorBase("加载热更程序集失败:" + "HotFix");
-			notifyLaunchFailed(errorCallback);
+			notifyLaunchFailed(errorCallback, "加载热更程序集失败: HotFix");
 			return;
 		}
 		Type type = hotFixAssembly.GetType("GameHotFix");
 		if (type == null)
 		{
-			logErrorBase("在热更程序集中找不到GameHotFix类");
-			notifyLaunchFailed(errorCallback);
+			notifyLaunchFailed(errorCallback, "在热更程序集中找不到GameHotFix类");
 			return;
 		}
 		if (type.BaseType?.Name != "GameHotFixBase`1")
 		{
-			logErrorBase("GameHotFix类需要继承自GameHotFixBase");
-			notifyLaunchFailed(errorCallback);
+			notifyLaunchFailed(errorCallback, "GameHotFix类需要继承自GameHotFixBase");
 			return;
 		}
 		Action preStartCallback = () =>
@@ -329,25 +353,28 @@ public class HybridCLRSystem
 				MethodInfo methodCreate = type.BaseType.GetMethod("createHotFixInstance");
 				if (methodCreate == null)
 				{
-					logErrorBase("在GameHotFix类中找不到静态函数createHotFixInstance");
-					notifyLaunchFailed(errorCallback);
+					notifyLaunchFailed(errorCallback, "在GameHotFix类中找不到静态函数createHotFixInstance");
 					return;
 				}
 				// 查找start函数,会自动从基类中查找
 				MethodInfo methodStart = type.GetMethod("start");
 				if (methodStart == null)
 				{
-					logErrorBase("在GameHotFix类中找不到函数start");
-					notifyLaunchFailed(errorCallback);
+					notifyLaunchFailed(errorCallback, "在GameHotFix类中找不到函数start");
 					return;
 				}
 				// 执行热更的启动函数
 				Action callback = () =>
 				{
+					if (!mHotFixLaunching)
+					{
+						return;
+					}
 					logBase("热更初始化完毕");
 					// 到这里才表示热更真正启动成功
 					mHotFixLaunching = false;
 					mHotFixLaunched = true;
+					FrameCrossParam.mHotFixStartupError = null;
 					// 热更初始化完毕后将非热更层加载的所有资源都清除,这样避免中间的黑屏
 					GameEntryBase.getInstance().getFrameworkAOT().destroy();
 					GameEntryBase.getInstance().setFrameworkAOT(null);
@@ -356,8 +383,7 @@ public class HybridCLRSystem
 				object hotFixInstance = methodCreate.Invoke(null, null);
 				if (hotFixInstance == null)
 				{
-					logErrorBase("createHotFixInstance创建热更实例失败");
-					notifyLaunchFailed(errorCallback);
+					notifyLaunchFailed(errorCallback, "createHotFixInstance创建热更实例失败");
 					return;
 				}
 				methodStart.Invoke(hotFixInstance, new object[1] { callback });
@@ -365,7 +391,7 @@ public class HybridCLRSystem
 			catch (Exception e)
 			{
 				logExceptionBase(e);
-				notifyLaunchFailed(errorCallback);
+				notifyLaunchFailed(errorCallback, e.GetBaseException().Message);
 			}
 		};
 		try
@@ -373,8 +399,7 @@ public class HybridCLRSystem
 			MethodInfo methodPreStart = getMethodRecursive(type, "preStart", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
 			if (methodPreStart == null)
 			{
-				logErrorBase("在GameHotFix类或者父类中找不到静态函数preStart");
-				notifyLaunchFailed(errorCallback);
+				notifyLaunchFailed(errorCallback, "在GameHotFix类或者父类中找不到静态函数preStart");
 				return;
 			}
 			methodPreStart.Invoke(null, new object[1] { preStartCallback });
@@ -382,10 +407,10 @@ public class HybridCLRSystem
 		catch (Exception e)
 		{
 			logExceptionBase(e);
-			notifyLaunchFailed(errorCallback);
+			notifyLaunchFailed(errorCallback, e.GetBaseException().Message);
 		}
 	}
-	protected static void notifyLaunchFailed(Action errorCallback)
+	protected static void notifyLaunchFailed(Action errorCallback, string detail)
 	{
 		// 同一轮启动可能存在多个后续回调,失败以后只允许通知一次
 		if (!mHotFixLaunching)
@@ -394,6 +419,10 @@ public class HybridCLRSystem
 		}
 		mHotFixLaunching = false;
 		mHotFixLaunched = false;
+		mLastLaunchError = detail;
+		FrameCrossParam.mHotFixStartupFailed = true;
+		FrameCrossParam.mHotFixStartupError = null;
+		logErrorBase("热更启动失败:" + detail);
 		errorCallback?.Invoke();
 	}
 }

@@ -180,6 +180,17 @@ public class AssetBundleInfo : ClassObject
 		}
 		return true;
 	}
+	internal string getFailedParentBundle()
+	{
+		foreach (var item in mParents)
+		{
+			if (item.Value != null && item.Value.mLoadState == LOAD_STATE.NONE)
+			{
+				return item.Value.getBundleFileName();
+			}
+		}
+		return null;
+	}
 	// 同步加载资源包
 	public void loadAssetBundle()
 	{
@@ -196,6 +207,10 @@ public class AssetBundleInfo : ClassObject
 		foreach (var item in mParents)
 		{
 			item.Value?.loadAssetBundle();
+		}
+		if (!isAllParentLoaded())
+		{
+			return;
 		}
 #if UNITY_WEBGL
 		if (isWebGL())
@@ -221,11 +236,14 @@ public class AssetBundleInfo : ClassObject
 		else
 #endif
 		{
-			mAssetBundle = AssetBundle.LoadFromFile(availableReadPath(mBundleFileName));
+			string path = availableReadPath(mBundleFileName);
+			mAssetBundle = !path.isEmpty() ? AssetBundle.LoadFromFile(path) : null;
 		}
 		if (mAssetBundle == null)
 		{
 			logError("can not load asset bundle : " + mBundleFileName);
+			FrameCrossParam.mHotFixStartupError?.Invoke("无法加载资源包: " + mBundleFileName);
+			return;
 		}
 		mLoadState = LOAD_STATE.LOADED;
 		mWillUnloadTime = -1.0f;
@@ -278,6 +296,10 @@ public class AssetBundleInfo : ClassObject
 		{
 			loadAssetBundle();
 		}
+		if (mLoadState != LOAD_STATE.LOADED)
+		{
+			return null;
+		}
 		AssetInfo info = mAssetList.get(fileNameWithSuffix);
 		T asset = info?.loadAsset<T>();
 		if (asset != null)
@@ -296,8 +318,13 @@ public class AssetBundleInfo : ClassObject
 		{
 			loadAssetBundle();
 		}
+		if (mLoadState != LOAD_STATE.LOADED)
+		{
+			mainAsset = null;
+			return null;
+		}
 		AssetInfo info = mAssetList.get(fileNameWithSuffix);
-		UObject[] objs = info.loadAsset();
+		UObject[] objs = info?.loadAsset();
 		UObject asset = objs.get(0);
 		mainAsset = asset;
 		if (asset != null)
@@ -375,12 +402,15 @@ public class AssetBundleInfo : ClassObject
 		assetInfo.callbackAll();
 	}
 	// 资源包异步加载完成
-	public void notifyAssetBundleAsyncLoaded(AssetBundle assetBundle)
+	public void notifyAssetBundleAsyncLoaded(AssetBundle assetBundle, string error = null)
 	{
+		using var a = new ListScope<AssetBundleCallback>(out var callbacks);
+		mLoadCallbackList.moveTo(callbacks);
 		mAssetBundle = assetBundle;
 		if (assetBundle == null)
 		{
 			mLoadState = LOAD_STATE.NONE;
+			FrameCrossParam.mHotFixStartupError?.Invoke($"{mBundleFileName}\n{error ?? "无法加载资源包"}");
 			using var failedAssets = new ListScope<AssetInfo>(out var assets);
 			assets.AddRange(mLoadAsyncList);
 			mLoadAsyncList.Clear();
@@ -398,6 +428,7 @@ public class AssetBundleInfo : ClassObject
 			{
 				mAssetList.get(item.getAssetName()).loadAssetAsync();
 			}
+			mLoadAsyncList.Clear();
 		}
 		// 加载状态为已卸载,表示在异步加载过程中,资源包被卸载掉了
 		else
@@ -405,11 +436,10 @@ public class AssetBundleInfo : ClassObject
 			logWarning("资源包异步加载完成,但是异步加载过程中被卸载");
 			unload();
 		}
-		mLoadAsyncList.Clear();
-		using var a = new ListScope<AssetBundleCallback>(out var callbacks);
-		foreach (AssetBundleCallback callback in mLoadCallbackList.moveTo(callbacks))
+		AssetBundleInfo result = assetBundle != null && mLoadState == LOAD_STATE.LOADED ? this : null;
+		foreach (AssetBundleCallback callback in callbacks)
 		{
-			callback(this);
+			callback(result);
 		}
 	}
 	public void addDownloadCallback(AssetBundleBytesCallback callback)

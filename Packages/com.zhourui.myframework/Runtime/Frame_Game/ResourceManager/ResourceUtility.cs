@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections;
 using UnityEngine;
-using UObject = UnityEngine.Object;
 using static FrameBaseUtility;
 using static FrameBaseDefine;
 
@@ -10,19 +9,24 @@ public class ResourceUtility
 {
 	public static void loadAssetsFromUrl(string url, BytesCallback callback, DownloadCallback downloadingCallback = null)
 	{
-		GameEntryBase.startCoroutine(loadAssetsUrl(url, (UObject _, UObject[] _, byte[] bytes, string _) =>
-		{
-			callback?.Invoke(bytes);
-		}, downloadingCallback));
+		loadAssetsFromUrlWithError(url, (_, bytes) => { callback?.Invoke(bytes); }, downloadingCallback);
+	}
+	public static void loadAssetsFromUrlWithError(string url, StringBytesCallback callback, DownloadCallback downloadingCallback = null)
+	{
+		GameEntryBase.startCoroutine(loadAssetsUrl(url, callback, downloadingCallback));
 	}
 	public static IEnumerator loadAssetsUrl(string url, AssetLoadDoneCallback callback, DownloadCallback downloadingCallback)
+	{
+		return loadAssetsUrl(url, (_, bytes) => { callback?.Invoke(null, null, bytes, url); }, downloadingCallback);
+	}
+	protected static IEnumerator loadAssetsUrl(string url, StringBytesCallback callback, DownloadCallback downloadingCallback)
 	{
 		// 这里由于需要计算下载进度,就不再支持小游戏上读取本地文件了
 		if ((isByteDance() || isWeiXin() || isOppo() || isVivo()) &&
 			(url.startWith(F_ASSET_BUNDLE_PATH) || url.startWith(F_PERSISTENT_ASSETS_PATH)))
 		{
 			logErrorBase("小游戏上不支持使用loadFileWithURL读取本地文件");
-			callback?.Invoke(null, null, null, url);
+			callback?.Invoke("当前平台不支持从该路径读取本地资源", null);
 			yield break;
 		}
 		logBase("开始下载: " + url);
@@ -32,7 +36,6 @@ public class ResourceUtility
 		www.timeout = 0;
 		www.SendWebRequest();
 		DateTime lastProgressTime = DateTime.Now;
-		bool timeout = false;
 		while (!www.isDone)
 		{
 			// 累计每秒下载的字节数,计算下载速度
@@ -50,9 +53,9 @@ public class ResourceUtility
 				if (timer >= 30)
 				{
 					logBase("下载超时:" + url);
-					timeout = true;
 					www.Abort();
-					break;
+					callback?.Invoke("下载超时，连续 30 秒无进度", null);
+					yield break;
 				}
 			}
 			DateTime now = DateTime.Now;
@@ -64,15 +67,15 @@ public class ResourceUtility
 		try
 		{
 			byte[] datas = www.downloadHandler?.data;
-			if (timeout || www.result != UnityEngine.Networking.UnityWebRequest.Result.Success || datas == null)
+			if (www.result != UnityEngine.Networking.UnityWebRequest.Result.Success || datas == null)
 			{
 				logBase("下载失败 : " + url + ", info : " + www.error);
-				callback?.Invoke(null, null, null, url);
+				callback?.Invoke(www.error != null ? $"{www.error} ({www.result}, HTTP {www.responseCode})" : "未收到文件内容", null);
 			}
 			else
 			{
 				logBase("下载成功:" + url + ", size:" + datas.Length);
-				callback?.Invoke(null, null, datas, url);
+				callback?.Invoke(null, datas);
 			}
 		}
 		catch (Exception e)

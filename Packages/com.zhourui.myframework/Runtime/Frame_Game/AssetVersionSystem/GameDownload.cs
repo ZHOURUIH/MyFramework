@@ -12,6 +12,7 @@ public class GameDownload
 	protected List<string> mNeedDownloadFileList = new();           // 需要下载的资源
 	protected List<string> mDynamicDownloadList = new();			// 只动态下载的资源,此目录中的资源不会在更新时下载,只是在需要加载时才会下载
 	protected GameDownloadCallback mProgressCallback;				// 下载进度的回调
+	protected string mLastErrorDetail;                                // 本次更新失败的文件和原因
 	protected GameDownloadTipCallback mTipCallback;					// 下载提示的回调
 	protected DateTime mDownloadingTimer;							// 用于计时更新下载速度
 	protected string mDownloadWritePath = F_PERSISTENT_ASSETS_PATH; // 默认下载到PersistentPath中
@@ -46,6 +47,7 @@ public class GameDownload
 			mAllFinish = true;
 		}
 	}
+	public string getLastErrorDetail() { return mLastErrorDetail; }
 	public void setErrorCallback(GameDownloadTipCallback callback) { mTipCallback = callback; }
 	public void setProgressCallback(GameDownloadCallback callback) { mProgressCallback = callback; }
 	public void setAutoRetryCount(int count)
@@ -64,6 +66,7 @@ public class GameDownload
 		mDynamicDownloadList.AddRange(mAssetVersionSystem.getRemoteDynamicDownloadList());
 		mDownloadedCount = 0;
 		mDownloadSpeed = 0;
+		mLastErrorDetail = null;
 		mRemainRetryCount = mAutoRetryCount;
 		// 未启用热更时可以不进行下载
 		if (isEditor() || !isEnableHotFix())
@@ -101,7 +104,7 @@ public class GameDownload
 			if (mAssetVersionSystem.getStreamingAssetsFile().Count <= 5)
 			{
 				logErrorBase("当前不是全量安装包,且本地版本号大于远端版本号,无法运行游戏");
-				mTipCallback?.Invoke(DOWNLOAD_ERROR.LOCAL_VERSION_HIGHER);
+				notifyError(DOWNLOAD_ERROR.LOCAL_VERSION_HIGHER, $"本地版本 {localVersion}，远端版本 {remoteVersion}");
 				return;
 			}
 			mAssetVersionSystem.setAssetReadPath(ASSET_READ_PATH.STREAMING_ASSETS_ONLY);
@@ -190,7 +193,7 @@ public class GameDownload
 		}
 		string fileName = mNeedDownloadFileList[index];
 		downloadProgress(fileName, index, 0.0f);
-		ResourceUtility.loadAssetsFromUrl(mResourceManager.getDownloadURL() + fileName, (byte[] bytes) =>
+		ResourceUtility.loadAssetsFromUrlWithError(mResourceManager.getDownloadURL() + fileName, (string error, byte[] bytes) =>
 		{
 			if (generation != mDownloadGeneration)
 			{
@@ -209,7 +212,7 @@ public class GameDownload
 				}
 				else
 				{
-					mTipCallback?.Invoke(DOWNLOAD_ERROR.DOWNLOAD_FAILED);
+					notifyError(DOWNLOAD_ERROR.DOWNLOAD_FAILED, $"{fileName}\n{error}");
 				}
 				return;
 			}
@@ -219,7 +222,7 @@ public class GameDownload
 			if (!mAssetVersionSystem.getRemoteAssetsFile().TryGetValue(fileName, out GameFileInfo remoteInfo))
 			{
 				logWarningBase("已下载的文件不存在与远端文件列表, 下载的文件:" + fileName);
-				mTipCallback?.Invoke(DOWNLOAD_ERROR.NOT_IN_REMOTE_FILE_LIST);
+				notifyError(DOWNLOAD_ERROR.NOT_IN_REMOTE_FILE_LIST, fileName);
 				return;
 			}
 
@@ -240,7 +243,9 @@ public class GameDownload
 				}
 				else
 				{
-					mTipCallback?.Invoke(DOWNLOAD_ERROR.VERIFY_FAILED);
+					string reason = localInfo.mFileSize != remoteInfo.mFileSize ?
+						$"长度不符，收到 {localInfo.mFileSize} / 应为 {remoteInfo.mFileSize} 字节" : "MD5 不匹配";
+					notifyError(DOWNLOAD_ERROR.VERIFY_FAILED, $"{fileName}\n{reason}");
 				}
 				// 校验失败后必须结束旧回调,绝对不能继续++mDownloadedCount。
 				return;
@@ -259,7 +264,7 @@ public class GameDownload
 				}
 				else
 				{
-					mTipCallback?.Invoke(DOWNLOAD_ERROR.WRITE_FAILED);
+					notifyError(DOWNLOAD_ERROR.WRITE_FAILED, fileName);
 				}
 				return;
 			}
@@ -324,7 +329,7 @@ public class GameDownload
 				if (!writeTxtFileSafe(mDownloadWritePath + VERSION, remoteVersion))
 				{
 					logErrorBase("写入资源版本号失败:" + mDownloadWritePath + VERSION);
-					mTipCallback?.Invoke(DOWNLOAD_ERROR.WRITE_FAILED);
+					notifyError(DOWNLOAD_ERROR.WRITE_FAILED, VERSION);
 					return;
 				}
 				mAssetVersionSystem.setPersistentDataVersion(remoteVersion);
@@ -335,7 +340,12 @@ public class GameDownload
 		mAllFinish = true;
 		mProgressCallback?.Invoke(1.0f, PROGRESS_TYPE.FINISH, "", 0, 0);
 	}
-	protected bool updateLocalFileList(bool notifyError)
+	protected void notifyError(DOWNLOAD_ERROR error, string detail)
+	{
+		mLastErrorDetail = detail;
+		mTipCallback?.Invoke(error);
+	}
+	protected bool updateLocalFileList(bool showError)
 	{
 		if (!mNeedWritePersistentFileList)
 		{
@@ -344,9 +354,9 @@ public class GameDownload
 		if (!writeFileList(F_PERSISTENT_ASSETS_PATH, mAssetVersionSystem.generatePersistentAssetFileList()))
 		{
 			logErrorBase("写入本地FileList失败:" + F_PERSISTENT_ASSETS_PATH + FILE_LIST);
-			if (notifyError)
+			if (showError)
 			{
-				mTipCallback?.Invoke(DOWNLOAD_ERROR.WRITE_FAILED);
+				notifyError(DOWNLOAD_ERROR.WRITE_FAILED, FILE_LIST);
 			}
 			return false;
 		}

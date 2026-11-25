@@ -141,8 +141,10 @@ public class ResourceUtility
 					timer += mGameFrameworkHotFix.getUnscaledTime();
 					if (timer >= mResourceManager.getDownloadTimeout())
 					{
-						log("下载超时");
-						break;
+						log("下载超时:" + url);
+						www.Abort();
+						callback?.Invoke(null, null, null, url);
+						yield break;
 					}
 				}
 				if (isDevOrEditor())
@@ -152,39 +154,28 @@ public class ResourceUtility
 				}
 				yield return null;
 			}
+			AssetBundle bundle = null;
 			try
 			{
-				if (www.error != null)
+				if (www.result == UnityWebRequest.Result.Success)
 				{
-					log("下载失败 : " + url + ", info : " + www.error);
-					try
-					{
-						callback?.Invoke(null, null, null, url);
-					}
-					catch (Exception e)
-					{
-						logException(e);
-					}
-				}
-				else
-				{
-					log("下载成功:" + url);
-					AssetBundle assetBundle = DownloadHandlerAssetBundle.GetContent(www);
-					assetBundle.name = url;
-					try
-					{
-						callback?.Invoke(assetBundle, null, null, url);
-					}
-					catch (Exception e)
-					{
-						logException(e);
-					}
+					bundle = DownloadHandlerAssetBundle.GetContent(www);
 				}
 			}
 			catch (Exception e)
 			{
 				logException(e);
 			}
+			if (bundle != null)
+			{
+				bundle.name = url;
+				log("下载成功:" + url);
+			}
+			else
+			{
+				log("资源包下载或解析失败: " + url + ", info: " + www.error);
+			}
+			callback?.Invoke(bundle, null, null, url);
 		}
 	}
 	public static IEnumerator loadAudioClipWithURL(string url, AssetLoadCallback callback)
@@ -237,7 +228,7 @@ public class ResourceUtility
 			logException(e);
 		}
 	}
-	public static IEnumerator loadFileWithURL(string url, AssetLoadCallback callback, DownloadCallback downloadingCallback)
+	public static IEnumerator loadFileWithURL(string url, AssetLoadCallback callback, DownloadCallback downloadingCallback, StringCallback errorCallback = null)
 	{
 		// 这里由于需要计算下载进度,就不再支持小游戏上读取本地文件了
 #if UNITY_WEBGL
@@ -245,6 +236,7 @@ public class ResourceUtility
 			(url.startWith(F_ASSET_BUNDLE_PATH) || url.startWith(F_PERSISTENT_ASSETS_PATH)))
 		{
 			logErrorBase("小游戏上不支持使用loadFileWithURL读取本地文件");
+			errorCallback?.Invoke("当前平台不支持从该路径读取本地资源");
 			try
 			{
 				callback?.Invoke(null, null, null, url);
@@ -277,8 +269,11 @@ public class ResourceUtility
 				timer += mGameFrameworkHotFix.getUnscaledTime();
 				if (timer >= mResourceManager.getDownloadTimeout())
 				{
-					log("下载超时");
-					break;
+					log("下载超时:" + url);
+					www.Abort();
+					errorCallback?.Invoke($"下载超时，连续 {mResourceManager.getDownloadTimeout()} 秒无进度");
+					callback?.Invoke(null, null, null, url);
+					yield break;
 				}
 			}
 			double deltaTimeMillis = (DateTime.Now - startTime).TotalMilliseconds;
@@ -295,9 +290,10 @@ public class ResourceUtility
 		try
 		{
 			byte[] datas = www.downloadHandler?.data;
-			if (www.error != null || datas == null)
+			if (www.result != UnityWebRequest.Result.Success || datas == null)
 			{
 				log("下载失败 : " + url + ", info : " + www.error);
+				errorCallback?.Invoke(www.error != null ? $"{www.error} ({www.result}, HTTP {www.responseCode})" : "未收到文件内容");
 				callback?.Invoke(null, null, null, url);
 			}
 			else

@@ -10,12 +10,12 @@ using static FrameBaseUtility;
 public class ObsSystem
 {
 	// fileName是url下的相对路径
-	public static void getFileMD5(string url, string fileName, StringCallback callback)
+	public static void getFileMD5(string url, string fileName, StringCallback callback, StringCallback errorCallback = null)
 	{
-		getFileInfoInternal(url, fileName, (GameFileInfo info) => { callback?.Invoke(info?.mMD5); });
+		getFileInfoInternal(url, fileName, (GameFileInfo info) => { callback?.Invoke(info?.mMD5); }, errorCallback);
 	}
 	//------------------------------------------------------------------------------------------------------------------------------
-	protected static void getFileInfoInternal(string url, string fileName, Action<GameFileInfo> callback)
+	protected static void getFileInfoInternal(string url, string fileName, Action<GameFileInfo> callback, StringCallback errorCallback)
 	{
 		Dictionary<string, string> paramList = new() { { "prefix", fileName } };
 		httpGetAsyncWebGL(url, paramList, (string result, UnityWebRequest.Result status, long code) =>
@@ -23,6 +23,7 @@ public class ObsSystem
 			if (status != UnityWebRequest.Result.Success || code < 200 || code >= 300 || string.IsNullOrEmpty(result))
 			{
 				logWarningBase("OBS获取文件信息失败,file:" + fileName + ", status:" + status + ", code:" + code);
+				errorCallback?.Invoke($"远端文件信息请求失败 ({status}, HTTP {code})");
 				callback?.Invoke(null);
 				return;
 			}
@@ -39,11 +40,16 @@ public class ObsSystem
 						break;
 					}
 				}
+				if (string.IsNullOrEmpty(file?.mMD5))
+				{
+					errorCallback?.Invoke("远端响应未包含该文件的校验值");
+				}
 				callback?.Invoke(file);
 			}
 			catch (Exception e)
 			{
 				logExceptionBase(e);
+				errorCallback?.Invoke("远端文件信息解析失败: " + e.GetType().Name);
 				callback?.Invoke(null);
 			}
 		});

@@ -219,6 +219,8 @@ public class AssetBundleLoader
 		if (!mAssetBundleInfoList.TryGetValue(bundleName.ToLower(), out AssetBundleInfo info))
 		{
 			logError("can not find AssetBundle : " + bundleName);
+			FrameCrossParam.mHotFixStartupError?.Invoke("资源清单中找不到资源包: " + bundleName);
+			callback?.Invoke(null);
 			return;
 		}
 		info.loadAssetBundleAsync(callback);
@@ -436,13 +438,15 @@ public class AssetBundleLoader
 		{
 			bundleInfo.setLoadState(LOAD_STATE.DOWNLOADING);
 			string bundleFileName = bundleInfo.getBundleFileName();
-			yield return loadAssetsFromUrlWaiting(mDownloadURL + bundleFileName, (byte[] bytes) =>
+			string downloadError = null;
+			yield return loadFileWithURL(mDownloadURL + bundleFileName, (_, _, bytes, _) =>
 			{
 				GameFileInfo expected = mAssetVersionSystem.getRemoteFileInfo(bundleFileName);
 				if (bytes != null && expected != null && (bytes.Length != expected.mFileSize ||
 					!string.Equals(generateFileMD5(bytes), expected.mMD5, StringComparison.OrdinalIgnoreCase)))
 				{
 					logError("下载资源校验失败:" + bundleFileName);
+					downloadError = "资源包大小或 MD5 校验失败";
 					bytes = null;
 				}
 				if (bytes != null)
@@ -459,10 +463,13 @@ public class AssetBundleLoader
 					// 更新本地的文件列表
 					writeFileList(F_PERSISTENT_ASSETS_PATH, mAssetVersionSystem.generatePersistentAssetFileList());
 				}
-				// 回调
+				if (bytes == null && downloadError != null)
+				{
+					FrameCrossParam.mHotFixStartupError?.Invoke($"{bundleFileName}\n{downloadError}");
+				}
 				bundleInfo.notifyAssetBundleDownloaded(bytes);
 				callback?.Invoke(bytes);
-			}, null);
+			}, null, error => { downloadError = error; });
 		}
 	}
 	// 加载资源包的协程
@@ -474,6 +481,12 @@ public class AssetBundleLoader
 		}
 		while (!bundleInfo.isAllParentLoaded())
 		{
+			string failedParent = bundleInfo.getFailedParentBundle();
+			if (failedParent != null)
+			{
+				bundleInfo.notifyAssetBundleAsyncLoaded(null, "依赖资源包加载失败: " + failedParent);
+				yield break;
+			}
 			yield return null;
 		}
 		string bundleFileName = bundleInfo.getBundleFileName();
@@ -499,7 +512,7 @@ public class AssetBundleLoader
 			}
 			if (assetBundleBytes == null || assetBundleBytes.Length == 0)
 			{
-				bundleInfo.notifyAssetBundleAsyncLoaded(null);
+				bundleInfo.notifyAssetBundleAsyncLoaded(null, fullPath == null ? "未能下载资源包" : "读取本地资源包失败");
 				yield break;
 			}
 			createRequest = AssetBundle.LoadFromMemoryAsync(assetBundleBytes);
@@ -559,7 +572,8 @@ public class AssetBundleLoader
 		string filePath = availableReadPath(STREAMING_ASSET_FILE);
 		if (filePath.isEmpty())
 		{
-			yield return loadAssetsFromUrlWaiting(mDownloadURL + STREAMING_ASSET_FILE, (byte[] bytes) =>
+			string downloadError = null;
+			yield return loadFileWithURL(mDownloadURL + STREAMING_ASSET_FILE, (_, _, bytes, _) =>
 			{
 				// webgl没法写到本地
 				if (bytes != null)
@@ -577,27 +591,43 @@ public class AssetBundleLoader
 					writeFileList(F_PERSISTENT_ASSETS_PATH, mAssetVersionSystem.generatePersistentAssetFileList());
 				}
 
-				initAssetConfig(bytes, mDownloadURL + STREAMING_ASSET_FILE);
-				callback?.Invoke();
-			}, null);
+				finishAssetConfig(bytes, mDownloadURL + STREAMING_ASSET_FILE, callback, downloadError);
+			}, null, error => { downloadError = error; });
 		}
 		else
 		{
 			openFileAsync(filePath, true, (byte[] fileBuffer) =>
 			{
-				initAssetConfig(fileBuffer, filePath);
-				callback?.Invoke();
+				finishAssetConfig(fileBuffer, filePath, callback);
 			});
 		}
 	}
+	protected void finishAssetConfig(byte[] fileBuffer, string filePath, Action callback, string error = null)
+	{
+		try
+		{
+			initAssetConfig(fileBuffer, filePath);
+		}
+		catch (Exception e)
+		{
+			logException(e);
+			error = e.GetBaseException().Message;
+		}
+		if (!mInited)
+		{
+			FrameCrossParam.mHotFixStartupError?.Invoke($"{STREAMING_ASSET_FILE}\n{error ?? "资源包清单读取失败"}");
+			return;
+		}
+		callback?.Invoke();
+	}
 	protected void initAssetConfig(byte[] fileBuffer, string filePath)
 	{
-		if (fileBuffer == null)
+		mInited = false;
+		if (fileBuffer == null || fileBuffer.Length == 0)
 		{
 			logError(STREAMING_ASSET_FILE + "描述文件加载失败,路径:" + filePath);
 			return;
 		}
-		mInited = false;
 		mDelayUnloadAssetBundleList.Clear();
 		mAssetBundleInfoList.Clear();
 		mAssetToBundleInfo.Clear();

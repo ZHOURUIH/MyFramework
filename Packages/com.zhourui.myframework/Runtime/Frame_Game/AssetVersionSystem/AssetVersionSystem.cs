@@ -15,6 +15,7 @@ public class AssetVersionSystem : FrameSystem
 	protected List<string> mRemoteDynamicDownloadList = new();
 	protected List<string> mTotalDownloadedFiles = new();   // 已经下载的文件列表,用于统计下载文件记录
 	protected long mTotalDownloadByteCount;                 // 已经消耗的总下载量,单位字节,用于统计下载字节数
+	protected string mRemoteFileListError;                  // 最近一次远端文件列表检查失败的原因
 	protected Action mRemoteFileListFailCallback;           // 获取远端文件列表失败的回调,当获取远端文件列表失败后会回调,一般是网络异常或者远端服务器异常导致无法获取到远端文件列表
 	protected Action mSuccessCallback;                      // 获取文件列表成功的回调,当远端文件列表,StreamingAssets中的文件列表和PersistentPath中的文件列表都获取完成后会回调
 	protected ASSET_READ_PATH mAssetReadPath;               // 资源加载路径,默认是与远端一致,如果是编辑器或者不热更的版本或者WebGL则强制从StreamingAssets中读取
@@ -195,6 +196,7 @@ public class AssetVersionSystem : FrameSystem
 	}
 	// remoteFileListMD5是已经获取到的远端FileList的MD5,一般的对象存储都可以在不下载文件的情况下直接获取文件的MD5,这样就可以省掉每次下载FileList的耗时和流量消耗,只有对比后发现不一样,才会真的去下载
 	// remoteFileListCallback是获取到最新的远端文件列表
+	public string getRemoteFileListError() { return mRemoteFileListError; }
 	public void startCheckFileList(string remoteFileListMD5, List<string> ignorePath, List<string> ignoreFile, Action successCallback, Action failCallback, DownloadFileListCallback remoteFileListCallback)
 	{
 		// 每次重新检查都生成新的代数。上一轮尚未返回的本地扫描/远端下载回调全部作废。
@@ -207,6 +209,7 @@ public class AssetVersionSystem : FrameSystem
 				", persistentVersionPath:" + F_PERSISTENT_ASSETS_PATH + VERSION);
 
 		mRemoteFileListFailCallback = failCallback;
+		mRemoteFileListError = null;
 		mPersistentDone = false;
 		mStreamingDone = false;
 		mRemoteDone = false;
@@ -540,6 +543,7 @@ public class AssetVersionSystem : FrameSystem
 			return;
 		}
 		logWarningBase("获取远端FileList失败:" + reason);
+		mRemoteFileListError = reason;
 		mCheckFileListFailed = true;
 		mRemoteDone = false;
 		mRemoteFileListFailCallback?.Invoke();

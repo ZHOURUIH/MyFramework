@@ -26,6 +26,10 @@ public class ExcelManager : FrameSystem
 		// 提前加载资源包和其中的子资源
 		mResourceManager.preloadAssetBundleAsync(EXCEL, (AssetBundleInfo assetBundle) =>
 		{
+			if (assetBundle == null && mResourceManager.getLoadSource() == LOAD_SOURCE.ASSET_BUNDLE)
+			{
+				return;
+			}
 			assetBundle?.loadAllSubAssets();
 			// 然后再加载每个表格
 			int tableCount = mTableList.Count;

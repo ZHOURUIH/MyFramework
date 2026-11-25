@@ -3,6 +3,8 @@
 // 用于存储跨域数据,在非热更时存储,热更时读取
 public class FrameCrossParam
 {
+	public static bool mHotFixStartupFailed;					// 当前热更启动已失败
+	public static StringCallback mHotFixStartupError;			// 热更启动的关键资源加载失败时通知启动界面
 	public static string mLocalizationName;						// 当前选择的语言类型
 	public static string mDownloadURL;							// 下载地址
 	public static string mStreamingAssetsVersion;				// StreamingAssets中的版本号

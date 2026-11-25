@@ -60,6 +60,10 @@ public abstract class GameHotFixBase<T> where T : GameHotFixBase<T>
 	//----------------------------------------------------------------------------------------------------------------------------------
 	protected void onAllLoaded()
 	{
+		if (FrameCrossParam.mHotFixStartupFailed)
+		{
+			return;
+		}
 		if (isEditor())
 		{
 			mExcelManager.checkAll();
@@ -103,6 +107,10 @@ public abstract class GameHotFixBase<T> where T : GameHotFixBase<T>
 			}
 		}
 		onPostInit();
+		if (FrameCrossParam.mHotFixStartupFailed)
+		{
+			return;
+		}
 		mGameFrameworkHotFix.setAllInited(true);
 		log("启动游戏耗时:" + (int)(DateTime.Now - mGameFrameworkHotFix.getStartTime()).TotalMilliseconds + "毫秒");
 		if (mAutoCallFinish)
@@ -145,18 +153,18 @@ public abstract class GameHotFixBase<T> where T : GameHotFixBase<T>
 		{
 			if (bytes == null || bytes.Length == 0)
 			{
-				throw new InvalidOperationException("热更动态密钥读取失败:" + filePath);
+				FrameCrossParam.mHotFixStartupError?.Invoke("热更动态密钥读取失败: " + DYNAMIC_SECRET_FILE);
+				return;
 			}
-#if USE_OBFUZ
-			EncryptionService<DefaultDynamicEncryptionScope>.Encryptor = new GeneratedEncryptionVirtualMachine(bytes);
-#endif
 			try
 			{
+				EncryptionService<DefaultDynamicEncryptionScope>.Encryptor = new GeneratedEncryptionVirtualMachine(bytes);
 				callback?.Invoke();
 			}
 			catch (Exception e)
 			{
 				Debug.LogException(e);
+				FrameCrossParam.mHotFixStartupError?.Invoke($"{DYNAMIC_SECRET_FILE}: {e.GetBaseException().Message}");
 			}
 		}));
 #endif
