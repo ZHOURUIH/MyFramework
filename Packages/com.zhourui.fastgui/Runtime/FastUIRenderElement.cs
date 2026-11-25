@@ -910,7 +910,18 @@ public abstract class FastUIRenderElement : MonoBehaviour
 	{
 		if (mCanvas != null)
 		{
-			mCanvas.markElementDirty(this, flags);
+			mCanvas.markOwnedElementDirty(this, flags);
+		}
+	}
+	protected void notifyTextureChanged()
+	{
+		if (mCanvas != null)
+		{
+			mCanvas.notifyOwnedElementTextureChanged(this);
+		}
+		if (mAttachedMask != null)
+		{
+			mAttachedMask.notifyGraphicBatchChanged();
 		}
 	}
 	protected void notifyBatchChanged()

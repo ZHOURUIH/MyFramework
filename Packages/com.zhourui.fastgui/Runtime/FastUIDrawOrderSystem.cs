@@ -1099,17 +1099,8 @@ public sealed class FastUIDrawOrderSystem
 		{
 			return;
 		}
-		mDrawOrder.Clear();
-		mDrawOrder.EnsureCount(count);
-		mRenderToDrawIndex.Clear();
-		mRenderToDrawIndex.EnsureCount(count);
-		var drawOrder = mDrawOrder.getValueColumn();
-		var renderToDraw = mRenderToDrawIndex.getValueColumn();
-		for (int i = 0; i < count; ++i)
-		{
-			drawOrder[i] = i;
-			renderToDraw[i] = i;
-		}
+		mDrawOrder.resetIdentityOrder(count);
+		mRenderToDrawIndex.resetIdentityOrder(count);
 		mDrawOrderReordered = true;
 	}
 	public int getRecommendedGPUIndexCapacity(List<FastUIRenderElement> renderElements)
@@ -1237,13 +1228,15 @@ public sealed class FastUIDrawOrderSystem
 		int oldTotal = getTotalIndexCount();
 		int oldRegionStart = getLogicalIndexStartForDrawIndex(drawStart);
 		int oldRegionEnd = getLogicalIndexStartForDrawIndex(drawEnd);
-		int newRegionCapacity = 0;
+		var prefixColumn = mDrawIndexStarts.getValueColumn();
+		int writeIndex = oldRegionStart;
 		for (int drawIndex = drawStart; drawIndex < drawEnd; ++drawIndex)
 		{
 			int renderIndex = useDrawOrder ? getRenderIndexForDrawIndex(drawIndex) : drawIndex;
-			newRegionCapacity += getCompactElementIndexCount(renderIndex, getElement(renderElements, renderIndex));
+			writeIndex += getCompactElementIndexCount(renderIndex, getElement(renderElements, renderIndex));
+			prefixColumn[drawIndex + 1] = writeIndex;
 		}
-		int delta = newRegionCapacity - (oldRegionEnd - oldRegionStart);
+		int delta = writeIndex - oldRegionEnd;
 		int newTotal = oldTotal + delta;
 		mVertexStreams.ensureCPUIndexCapacity(newTotal);
 		var indices = mVertexStreams.getIndexECS().getValueColumn();
@@ -1261,18 +1254,16 @@ public sealed class FastUIDrawOrderSystem
 				indices[source + delta] = indices[source];
 			}
 		}
-		var prefixColumn = mDrawIndexStarts.getValueColumn();
-		int writeIndex = oldRegionStart;
 		for (int drawIndex = drawStart; drawIndex < drawEnd; ++drawIndex)
 		{
-			prefixColumn[drawIndex] = writeIndex;
-			int renderIndex = useDrawOrder ? getRenderIndexForDrawIndex(drawIndex) : drawIndex;
-			FastUIRenderElement element = getElement(renderElements, renderIndex);
-			int indexCapacity = getCompactElementIndexCount(renderIndex, element);
-			writeCompactLayoutIndexBlock(writeIndex, element, indexCapacity);
-			writeIndex += indexCapacity;
+			int start = prefixColumn[drawIndex];
+			int count = prefixColumn[drawIndex + 1] - start;
+			if (count > 0)
+			{
+				int renderIndex = useDrawOrder ? getRenderIndexForDrawIndex(drawIndex) : drawIndex;
+				writeCompactIndexBlock(start, getElement(renderElements, renderIndex), count);
+			}
 		}
-		prefixColumn[drawEnd] = writeIndex;
 		if (delta != 0)
 		{
 			for (int drawIndex = drawEnd + 1; drawIndex < mDrawIndexStarts.Count; ++drawIndex)
@@ -1311,14 +1302,6 @@ public sealed class FastUIDrawOrderSystem
 	private FastUIRenderElement getElement(List<FastUIRenderElement> renderElements, int renderIndex)
 	{
 		return renderElements != null && renderIndex >= 0 && renderIndex < renderElements.Count ? renderElements[renderIndex] : null;
-	}
-	private int getElementIndexCount(FastUIRenderElement element)
-	{
-		if (element == null || element.getCanvas() != mOwnerCanvas || element.getVertexSlot() < 0)
-		{
-			return 0;
-		}
-		return mVertexStreams.getGeometryIndexCount(element.getVertexSlot());
 	}
 	private int getElementIndexCapacity(FastUIRenderElement element)
 	{
@@ -1437,11 +1420,11 @@ public sealed class FastUIDrawOrderSystem
 	}
 	private int getCompactElementIndexCount(int renderIndex, FastUIRenderElement element)
 	{
-		if (element == null || !mBatchSystem.isElementIndexDrawable(renderIndex))
+		if (element == null || !mBatchSystem.isElementIndexDrawable(renderIndex) || element.getCanvas() != mOwnerCanvas)
 		{
 			return 0;
 		}
-		return getElementIndexCount(element);
+		return mVertexStreams.getGeometryIndexCount(element.getVertexSlot());
 	}
 	private void writeCompactIndexBlock(int indexStart, FastUIRenderElement element, int indexCount)
 	{

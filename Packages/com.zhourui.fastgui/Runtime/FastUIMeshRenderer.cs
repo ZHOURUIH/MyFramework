@@ -546,7 +546,10 @@ public class FastUIMeshRenderer : MonoBehaviour
 		{
 			return;
 		}
-		ensureSystems();
+		if (!mSystemsInitialized)
+		{
+			ensureSystems();
+		}
 		mBatchSystem?.syncElementTextureState(renderIndex, texture);
 	}
 	public void refreshVisibility(Material defaultMaterial, int renderElementCount, ref FastUIFrameStats stats)
@@ -725,6 +728,14 @@ public class FastUIMeshRenderer : MonoBehaviour
 	{
 		ensureSystems();
 		mVertexStreams.setColorSlot(slot, color);
+	}
+	internal bool hasQuadUV0(int slot, Rect uv)
+	{
+		return mVertexStreams.hasQuadUV0(slot, uv);
+	}
+	internal void setDirtyUV0Slot(int slot, Rect uv, bool onlyXY)
+	{
+		mVertexStreams.setDirtyUV0Slot(slot, uv, onlyXY);
 	}
 	public void setUVSlot(int slot, Rect uvRect)
 	{

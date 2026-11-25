@@ -518,11 +518,10 @@ public class FastText : FastUIRenderElement
 		{
 			return;
 		}
-		// ：第一次修改保持现有即时Run同步语义；同一个Canvas Flush之前再次修改同一FastText时，
-		// 如果稳定Run和新字符串都能证明仍是Primary Atlas单Run，则跳过必然会被最终字符串覆盖的中间Layout/Run同步。
-		// 这条路径不依赖LayoutDirty判断，因此不会像那样只覆盖原本已经延迟的Simple Font场景。
-		if (tryDeferRepeatedTextMutationRunSync(text))
+		// 屏外单行布局已经等待回到裁剪区，同一段等待期间只需替换字符串。
+		if (mDeferredClipGeometryDirty && mLayoutDirty && isClipCullOutside() && mSimpleSingleLinePrimaryLayout && !mUsingAtlasRunElements)
 		{
+			mText = text;
 			return;
 		}
 		// : 同一帧Layout已经Dirty时，Simple/单Run文本只需保留最后一次逻辑字符串。
@@ -537,7 +536,15 @@ public class FastText : FastUIRenderElement
 		if (shouldDeferClipGeometryDirty())
 		{
 			mText = text;
-			setLayoutDirty();
+			mLayoutDirty = true;
+			mDeferredClipGeometryDirty = true;
+			return;
+		}
+		// ：第一次修改保持现有即时Run同步语义；同一个Canvas Flush之前再次修改同一FastText时，
+		// 如果稳定Run和新字符串都能证明仍是Primary Atlas单Run，则跳过必然会被最终字符串覆盖的中间Layout/Run同步。
+		// 这条路径不依赖LayoutDirty判断，因此不会像那样只覆盖原本已经延迟的Simple Font场景。
+		if (tryDeferRepeatedTextMutationRunSync(text))
+		{
 			return;
 		}
 		// 等长纯数字如果字形度量完全一致，字符变化只会改变Atlas UV。
@@ -562,7 +569,7 @@ public class FastText : FastUIRenderElement
 	private bool tryDeferRepeatedTextMutationRunSync(string text)
 	{
 		if (!sRepeatedTextMutationDeferredRunSyncEnabled || sCoalescedTextMutationFastReplaceEnabled || sPrimaryAtlasTextDeferredRunSyncEnabled ||
-			mCanvas == null || mLastImmediateTextMutationEpoch != mCanvas.getMutationEpoch() || shouldDeferClipGeometryDirty() ||
+			mCanvas == null || mLastImmediateTextMutationEpoch != mCanvas.getMutationEpoch() ||
 			!canUsePrimaryAtlasDeferredRunSync(text))
 		{
 			return false;
@@ -1037,7 +1044,7 @@ public class FastText : FastUIRenderElement
 	}
 	private bool shouldDeferClipGeometryDirty()
 	{
-		return mCanvas != null && mSimpleSingleLinePrimaryLayout && !mUsingAtlasRunElements && isClipCullOutside();
+		return isClipCullOutside() && mSimpleSingleLinePrimaryLayout && !mUsingAtlasRunElements && mCanvas != null;
 	}
 	public override void setClipCullOutside(bool outside)
 	{

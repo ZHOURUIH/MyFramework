@@ -4,6 +4,15 @@ using EasyECS;
 // SortFast暂时保留Direct Column路径；只有在EasyECS内置Sort达到同等性能后才移除。
 public static class FastUIECSListUtility
 {
+	internal static void resetIdentityOrder(this Int_ECSList list, int count)
+	{
+		list.Clear();
+		list.EnsureCount(count);
+		for (int i = 0; i < list.Count; ++i)
+		{
+			list[i] = i;
+		}
+	}
 	public static void SortFast(this Int_ECSList list)
 	{
 		int count = list.Count;

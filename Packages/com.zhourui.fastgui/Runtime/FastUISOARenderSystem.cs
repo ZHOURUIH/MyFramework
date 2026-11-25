@@ -239,8 +239,9 @@ public sealed class FastUISOARenderSystem
 	{
 		mBatchElementStates = batchElementStates;
 		int renderCount = renderElements != null ? renderElements.Count : 0;
-		prepareIdentityOrder(renderCount);
-		prepareRenderToLaneIndex(renderCount);
+		mDrawOrder.resetIdentityOrder(renderCount);
+		mRenderToLaneIndex.Clear();
+		mRenderToLaneIndex.EnsureCount(renderCount, -1);
 		mLaneDrawStarts.Clear();
 		mLaneCounts.Clear();
 		mLaneBatchKeyCounts.Clear();
@@ -1604,26 +1605,6 @@ public sealed class FastUISOARenderSystem
 			}
 		}
 		return false;
-	}
-	private void prepareIdentityOrder(int count)
-	{
-		mDrawOrder.Clear();
-		mDrawOrder.EnsureCount(count);
-		var order = mDrawOrder.getValueColumn();
-		for (int i = 0; i < count; ++i)
-		{
-			order[i] = i;
-		}
-	}
-	private void prepareRenderToLaneIndex(int count)
-	{
-		mRenderToLaneIndex.Clear();
-		mRenderToLaneIndex.EnsureCount(count);
-		var laneIndexColumn = mRenderToLaneIndex.getValueColumn();
-		for (int i = 0; i < count; ++i)
-		{
-			laneIndexColumn[i] = -1;
-		}
 	}
 	private void refreshDrawOrderReordered(int renderCount)
 	{

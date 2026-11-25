@@ -35,16 +35,9 @@ public static class FastUIRangeUtility
 	public static void copy(FastUIRangeData_ECSList source, FastUIRangeData_ECSList target)
 	{
 		target.Clear();
-		int count = source.Count;
-		if (count <= 0)
+		if (source.Count > 0)
 		{
-			return;
-		}
-		var starts = source.getStartColumn();
-		var ends = source.getEndColumn();
-		for (int i = 0; i < count; ++i)
-		{
-			target.Add(new FastUIRangeData(starts[i], ends[i]));
+			target.AddRange(source);
 		}
 	}
 	public static bool isSame(FastUIRangeData_ECSList first, FastUIRangeData_ECSList second)
@@ -74,8 +67,15 @@ public static class FastUIRangeUtility
 		{
 			return;
 		}
-		ranges.SortFast();
 		var starts = ranges.getStartColumn();
+		for (int i = 1; i < count; ++i)
+		{
+			if (starts[i] < starts[i - 1])
+			{
+				ranges.SortFast();
+				break;
+			}
+		}
 		var ends = ranges.getEndColumn();
 		int writeIndex = 0;
 		for (int readIndex = 1; readIndex < count; ++readIndex)

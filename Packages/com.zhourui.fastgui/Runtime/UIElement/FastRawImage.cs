@@ -52,14 +52,7 @@ public class FastRawImage : FastUIRenderElement
 			return;
 		}
 		mTexture = texture;
-		if (mCanvas != null)
-		{
-			mCanvas.notifyElementTextureChanged(this);
-		}
-		if (mAttachedMask != null)
-		{
-			mAttachedMask.notifyGraphicBatchChanged();
-		}
+		notifyTextureChanged();
 	}
 	public void setUVRect(Rect uvRect)
 	{

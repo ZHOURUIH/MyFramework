@@ -148,16 +148,30 @@ public class FastImage : FastUIRenderElement
 		{
 			return;
 		}
-		Texture oldTexture = mCachedSpriteTexture;
 		mSprite = sprite;
-		Texture newTexture = mSprite != null ? mSprite.texture : null;
-		mCachedSpriteTexture = newTexture;
-		if (oldTexture != newTexture)
+		Texture newTexture = sprite != null ? sprite.texture : null;
+		if (!ReferenceEquals(mCachedSpriteTexture, newTexture))
 		{
-			notifyBatchChanged();
+			Texture oldTexture = mCachedSpriteTexture;
+			mCachedSpriteTexture = newTexture;
+			if (oldTexture != newTexture)
+			{
+				if (GetType() == typeof(FastImage))
+				{
+					notifyTextureChanged();
+				}
+				else
+				{
+					notifyBatchChanged();
+				}
+			}
 		}
 		// 普通Simple图片切换Sprite时，Rect和顶点拓扑都不变，只需要更新UV。
-		markVertexDirty(mType == FastUIImageType.Simple ? FastUIDirtyFlags.UV0Only : FastUIDirtyFlags.Geometry);
+		if (mCanvas != null)
+		{
+			bool simple = mType == FastUIImageType.Simple;
+			mCanvas.markOwnedElementDirty(this, simple ? FastUIDirtyFlags.UV0Only : FastUIDirtyFlags.Geometry, simple);
+		}
 	}
 	public void setType(FastUIImageType type)
 	{

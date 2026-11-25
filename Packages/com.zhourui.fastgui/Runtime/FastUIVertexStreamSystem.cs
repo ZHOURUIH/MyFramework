@@ -220,15 +220,15 @@ public sealed class FastUIVertexStreamSystem
 	}
 	public int getGeometryVertexStart(int slot)
 	{
-		return slot >= 0 && slot < mGeometryRanges.Count ? mGeometryRanges[slot].mVertexStart : -1;
+		return slot >= 0 && slot < mGeometryRanges.Count ? mGeometryRanges.getVertexStartColumn()[slot] : -1;
 	}
 	public int getGeometryVertexCount(int slot)
 	{
-		return slot >= 0 && slot < mGeometryRanges.Count ? mGeometryRanges[slot].mVertexCount : 0;
+		return slot >= 0 && slot < mGeometryRanges.Count ? mGeometryRanges.getVertexCountColumn()[slot] : 0;
 	}
 	public int getGeometryVertexCapacity(int slot)
 	{
-		return slot >= 0 && slot < mGeometryRanges.Count ? mGeometryRanges[slot].mVertexCapacity : 0;
+		return slot >= 0 && slot < mGeometryRanges.Count ? mGeometryRanges.getVertexCapacityColumn()[slot] : 0;
 	}
 	public int getSimpleTextActiveVertexCount(int slot)
 	{
@@ -1092,6 +1092,42 @@ public sealed class FastUIVertexStreamSystem
 		}
 	}
 
+	internal bool hasQuadUV0(int slot, Rect uv)
+	{
+		int start = getGeometryVertexStart(slot);
+		if (start < 0 || getGeometryVertexCount(slot) != 4 || mUVECS == null)
+		{
+			return false;
+		}
+		var baseUV = mUVECS.getUVColumn();
+		var tmpUV = mTMPVertexLayoutEnabled ? mTMPUV0ECS.getUVColumn() : default;
+		for (int i = 0; i < 4; ++i)
+		{
+			float x = i < 2 ? uv.xMin : uv.xMax;
+			float y = i == 1 || i == 2 ? uv.yMax : uv.yMin;
+			Vector2 current = baseUV[start + i];
+			if (current.x != x || current.y != y ||
+				(mTMPVertexLayoutEnabled && (tmpUV[start + i].x != x || tmpUV[start + i].y != y)))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	internal void setDirtyUV0Slot(int slot, Rect uvRect, bool onlyXY)
+	{
+		int start = getGeometryVertexStart(slot);
+		int count = getGeometryVertexCount(slot);
+		if (start < 0 || count <= 0)
+		{
+			return;
+		}
+		if (count == 4 && mUVECS != null)
+		{
+			writeQuadUV(start, uvRect, onlyXY);
+		}
+		mDirtyUVRanges.Add(new FastUIRangeData(start, start + count));
+	}
 	public void setUVSlot(int slot, Rect uvRect)
 	{
 		int vertexStart = getGeometryVertexStart(slot);
@@ -1100,6 +1136,10 @@ public sealed class FastUIVertexStreamSystem
 		{
 			return;
 		}
+		writeQuadUV(vertexStart, uvRect, false);
+	}
+	private void writeQuadUV(int vertexStart, Rect uvRect, bool onlyUV0)
+	{
 		float left = uvRect.xMin;
 		float bottom = uvRect.yMin;
 		float right = uvRect.xMax;
@@ -1112,6 +1152,17 @@ public sealed class FastUIVertexStreamSystem
 		if (mTMPVertexLayoutEnabled)
 		{
 			var tmpUV0Column = mTMPUV0ECS.getUVColumn();
+			if (onlyUV0)
+			{
+				for (int i = vertexStart; i < vertexStart + 4; ++i)
+				{
+					ref Vector4 uv = ref tmpUV0Column[i];
+					Vector2 xy = uvColumn[i];
+					uv.x = xy.x;
+					uv.y = xy.y;
+				}
+				return;
+			}
 			var tmpUV2Column = mTMPUV2ECS.getUVColumn();
 			tmpUV0Column[vertexStart + 0] = new Vector4(left, bottom, 0.0f, 1.0f);
 			tmpUV0Column[vertexStart + 1] = new Vector4(left, top, 0.0f, 1.0f);
@@ -1951,26 +2002,17 @@ public sealed class FastUIVertexStreamSystem
 		{
 			return 0;
 		}
-		var sourceStarts = source.getStartColumn();
-		var sourceEnds = source.getEndColumn();
-		bool ordered = true;
-		int previousStart = sourceStarts[0];
-		for (int i = 0; i < count; ++i)
-		{
-			int currentStart = sourceStarts[i];
-			if (i > 0 && currentStart < previousStart)
-			{
-				ordered = false;
-			}
-			previousStart = currentStart;
-			mMergedRanges.Add(new FastUIRangeData(currentStart, sourceEnds[i]));
-		}
-		if (count > 1 && !ordered)
-		{
-			mMergedRanges.SortFast();
-		}
+		mMergedRanges.AddRange(source);
 		var starts = mMergedRanges.getStartColumn();
 		var ends = mMergedRanges.getEndColumn();
+		for (int i = 1; i < count; ++i)
+		{
+			if (starts[i] < starts[i - 1])
+			{
+				mMergedRanges.SortFast();
+				break;
+			}
+		}
 		int writeIndex = 0;
 		int safeBytesPerVertex = Mathf.Max(bytesPerVertex, 1);
 		int safeCallsPerRange = Mathf.Max(uploadCallsPerRange, 1);
