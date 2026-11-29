@@ -185,7 +185,7 @@
       "source": "embedded",
       "dependencies": {
         "com.unity.burst": "1.8.24",
-        "com.unity.textmeshpro": "3.0.6"
+        "com.unity.modules.physics2d": "1.0.0"
       }
     },
     "com.zhourui.myframework": {

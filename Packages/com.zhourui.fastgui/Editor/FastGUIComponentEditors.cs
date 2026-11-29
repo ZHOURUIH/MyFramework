@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using TMPro;
-using TMPro.EditorUtilities;
+using UnityEngine.TextCore.Text;
+
 using UnityEditor;
 using UnityEngine;
 
@@ -519,12 +519,12 @@ public class FastTextEditor : FastUIRenderElementEditorBase
 
 		EditorGUILayout.Space(2.0f);
 
-		FastGUIInspectorUtility.drawObject<FastText, TMP_FontAsset>(
+		FastGUIInspectorUtility.drawObject<FastText, FontAsset>(
 			targets,
 			"Font Asset",
 			text => text.getFont(),
 			(text, value) => text.setFont(value),
-			"The TMP Font Asset used to generate and render the text.");
+			"The Text Font Asset used to generate and render the text.");
 
 		drawMaterialPreset();
 
@@ -580,7 +580,7 @@ public class FastTextEditor : FastUIRenderElementEditorBase
 			"Overflow",
 			text => text.getOverflowMode(),
 			(text, value) => text.setOverflowMode(value),
-			"Overflow renders all laid-out text. Truncate stops rendering at the first logical text overflow, matching TMP-style container truncation without treating SDF material padding as overflow.");
+			"Overflow renders all laid-out text. Truncate stops rendering at the first logical text overflow, matching Text-style container truncation without treating SDF material padding as overflow.");
 
 		mShowExtraSettings = EditorGUILayout.Foldout(
 			mShowExtraSettings,
@@ -667,45 +667,45 @@ public class FastTextEditor : FastUIRenderElementEditorBase
 		FastUITextHorizontalAlignment current,
 		bool mixed)
 	{
-		drawTMPAlignmentButton(
+		drawAlignmentButton(
 			rect, 0, 6,
 			!mixed && current == FastUITextHorizontalAlignment.Left,
-			TMP_UIStyleManager.alignLeft,
+			null,
 			"Left\nAligns each line to the left edge of the RectTransform. Line width does not change.",
 			() => applyHorizontalAlignment(FastUITextHorizontalAlignment.Left));
 
-		drawTMPAlignmentButton(
+		drawAlignmentButton(
 			rect, 1, 6,
 			!mixed && current == FastUITextHorizontalAlignment.Center,
-			TMP_UIStyleManager.alignCenter,
+			null,
 			"Center\nCenters each line using its text advance width.",
 			() => applyHorizontalAlignment(FastUITextHorizontalAlignment.Center));
 
-		drawTMPAlignmentButton(
+		drawAlignmentButton(
 			rect, 2, 6,
 			!mixed && current == FastUITextHorizontalAlignment.Right,
-			TMP_UIStyleManager.alignRight,
+			null,
 			"Right\nAligns each line to the right edge of the RectTransform.",
 			() => applyHorizontalAlignment(FastUITextHorizontalAlignment.Right));
 
-		drawTMPAlignmentButton(
+		drawAlignmentButton(
 			rect, 3, 6,
 			!mixed && current == FastUITextHorizontalAlignment.Justified,
-			TMP_UIStyleManager.alignJustified,
+			null,
 			"Justified\nExpands spacing so wrapped lines fill the RectTransform width. Word gaps are used first; lines without spaces fall back to character gaps. The final line of a paragraph is not stretched.",
 			() => applyHorizontalAlignment(FastUITextHorizontalAlignment.Justified));
 
-		drawTMPAlignmentButton(
+		drawAlignmentButton(
 			rect, 4, 6,
 			!mixed && current == FastUITextHorizontalAlignment.Flush,
-			TMP_UIStyleManager.alignFlush,
+			null,
 			"Flush\nExpands spacing so every line fills the RectTransform width, including the final line. Word gaps are used first; lines without spaces fall back to character gaps.",
 			() => applyHorizontalAlignment(FastUITextHorizontalAlignment.Flush));
 
-		drawTMPAlignmentButton(
+		drawAlignmentButton(
 			rect, 5, 6,
 			!mixed && current == FastUITextHorizontalAlignment.Geometry,
-			TMP_UIStyleManager.alignGeoCenter,
+			null,
 			"Geometry\nCenters the actual visible glyph geometry instead of the text advance width. Useful when side bearings make ordinary Center look visually off.",
 			() => applyHorizontalAlignment(FastUITextHorizontalAlignment.Geometry));
 	}
@@ -715,50 +715,50 @@ public class FastTextEditor : FastUIRenderElementEditorBase
 		FastUITextVerticalAlignment current,
 		bool mixed)
 	{
-		drawTMPAlignmentButton(
+		drawAlignmentButton(
 			rect, 0, 6,
 			!mixed && current == FastUITextVerticalAlignment.Top,
-			TMP_UIStyleManager.alignTop,
+			null,
 			"Top\nPlaces the text block against the top edge of the RectTransform.",
 			() => applyVerticalAlignment(FastUITextVerticalAlignment.Top));
 
-		drawTMPAlignmentButton(
+		drawAlignmentButton(
 			rect, 1, 6,
 			!mixed && current == FastUITextVerticalAlignment.Middle,
-			TMP_UIStyleManager.alignMiddle,
+			null,
 			"Middle\nCenters the complete text block vertically inside the RectTransform.",
 			() => applyVerticalAlignment(FastUITextVerticalAlignment.Middle));
 
-		drawTMPAlignmentButton(
+		drawAlignmentButton(
 			rect, 2, 6,
 			!mixed && current == FastUITextVerticalAlignment.Bottom,
-			TMP_UIStyleManager.alignBottom,
+			null,
 			"Bottom\nPlaces the text block against the bottom edge of the RectTransform.",
 			() => applyVerticalAlignment(FastUITextVerticalAlignment.Bottom));
 
-		drawTMPAlignmentButton(
+		drawAlignmentButton(
 			rect, 3, 6,
 			!mixed && current == FastUITextVerticalAlignment.Baseline,
-			TMP_UIStyleManager.alignBaseline,
+			null,
 			"Baseline\nAligns the font baseline to the vertical center of the RectTransform. Useful when matching text that shares a common writing baseline.",
 			() => applyVerticalAlignment(FastUITextVerticalAlignment.Baseline));
 
-		drawTMPAlignmentButton(
+		drawAlignmentButton(
 			rect, 4, 6,
 			!mixed && current == FastUITextVerticalAlignment.Midline,
-			TMP_UIStyleManager.alignMidline,
-			"Midline\nAligns the font mean line to the vertical center of the RectTransform using the TMP Font Asset metrics.",
+			null,
+			"Midline\nAligns the font mean line to the vertical center of the RectTransform using the Text Font Asset metrics.",
 			() => applyVerticalAlignment(FastUITextVerticalAlignment.Midline));
 
-		drawTMPAlignmentButton(
+		drawAlignmentButton(
 			rect, 5, 6,
 			!mixed && current == FastUITextVerticalAlignment.Capline,
-			TMP_UIStyleManager.alignCapline,
-			"Capline\nAligns the font cap line to the vertical center of the RectTransform using the TMP Font Asset metrics.",
+			null,
+			"Capline\nAligns the font cap line to the vertical center of the RectTransform using the Text Font Asset metrics.",
 			() => applyVerticalAlignment(FastUITextVerticalAlignment.Capline));
 	}
 
-	private static void drawTMPAlignmentButton(
+	private static void drawAlignmentButton(
 		Rect groupRect,
 		int index,
 		int count,
@@ -776,10 +776,10 @@ public class FastTextEditor : FastUIRenderElementEditorBase
 
 		GUIStyle style =
 			index == 0
-				? TMP_UIStyleManager.alignmentButtonLeft
+				? GUI.skin.button
 				: index == count - 1
-					? TMP_UIStyleManager.alignmentButtonRight
-					: TMP_UIStyleManager.alignmentButtonMid;
+					? GUI.skin.button
+					: GUI.skin.button;
 
 		GUIContent content = new(icon, tooltip);
 
@@ -832,7 +832,7 @@ public class FastTextEditor : FastUIRenderElementEditorBase
 	private void drawMaterialPreset()
 	{
 		FastText firstText = null;
-		TMP_FontAsset commonFont = null;
+		FontAsset commonFont = null;
 		Material currentMaterial = null;
 		bool mixedFont = false;
 		bool mixedMaterial = false;
@@ -844,7 +844,7 @@ public class FastTextEditor : FastUIRenderElementEditorBase
 				continue;
 			}
 
-			TMP_FontAsset font = text.getFont();
+			FontAsset font = text.getFont();
 			Material material = text.getMaterial();
 
 			if (firstText == null)
@@ -868,7 +868,7 @@ public class FastTextEditor : FastUIRenderElementEditorBase
 
 		GUIContent label = new(
 			"Material Preset",
-			"Selects a TextMesh Pro material preset associated with the current Font Asset.");
+			"Selects a FastGUI material preset associated with the current Font Asset.");
 
 		if (firstText == null)
 		{
@@ -942,7 +942,7 @@ public class FastTextEditor : FastUIRenderElementEditorBase
 		EditorApplication.QueuePlayerLoopUpdate();
 	}
 
-	private static List<Material> findMaterialPresets(TMP_FontAsset font)
+	private static List<Material> findMaterialPresets(FontAsset font)
 	{
 		List<Material> result = new();
 		if (font == null)

@@ -73,9 +73,9 @@ public sealed class FastUIRenderRegistry
 	{
 		return mElements;
 	}
-	public bool requiresTMPVertexLayout(FastUIRenderElement element)
+	public bool requiresTextVertexLayout(FastUIRenderElement element)
 	{
-		return element != null && element.requiresTMPVertexLayout();
+		return element != null && element.requiresTextVertexLayout();
 	}
 	public void ensureCapacity(int requiredCount)
 	{

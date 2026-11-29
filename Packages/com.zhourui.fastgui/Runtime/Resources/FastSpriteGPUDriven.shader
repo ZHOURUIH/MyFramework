@@ -5,6 +5,8 @@ Shader "FastGUI/FastSpriteGPUDriven"
         [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
         [MaterialToggle] PixelSnap ("Pixel snap", Float) = 0
+        [HideInInspector] _FastSpriteMaskBit ("Stencil Bit", Float) = 128
+        [HideInInspector] _FastSpriteMaskComp ("Stencil Comparison", Float) = 8
     }
     SubShader
     {
@@ -20,6 +22,7 @@ Shader "FastGUI/FastSpriteGPUDriven"
         Lighting Off
         ZWrite Off
         Blend One OneMinusSrcAlpha
+        Stencil { Ref [_FastSpriteMaskBit] ReadMask [_FastSpriteMaskBit] WriteMask 0 Comp [_FastSpriteMaskComp] }
 
         Pass
         {

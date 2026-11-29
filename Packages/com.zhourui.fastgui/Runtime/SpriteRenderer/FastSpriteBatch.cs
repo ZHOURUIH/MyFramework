@@ -1651,7 +1651,8 @@ internal sealed class FastSpriteBatch : IDisposable
 	{
 		mRenderObject = new("[FastSpriteBatch] " + mKey.mSortingLayerID + ":" + mKey.mSortingOrder + ":" + mKey.mTextureID, typeof(MeshFilter), typeof(MeshRenderer))
 		{
-			hideFlags = HideFlags.HideAndDontSave
+			hideFlags = HideFlags.HideAndDontSave,
+			layer = mOwner.gameObject.layer,
 		};
 		mRenderObject.transform.SetParent(mOwner.transform, false);
 		mMeshFilter = mRenderObject.GetComponent<MeshFilter>();

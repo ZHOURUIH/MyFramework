@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
@@ -22,7 +22,7 @@ public static class FastGUIInspectorUtility
 		{ "UV Rect", "The normalized UV rectangle used to sample the Texture." },
 		{ "Visible", "Controls FastGUI rendering without changing the GameObject active state." },
 		{ "Text", "The text displayed by this component." },
-		{ "Font Asset", "The TMP Font Asset used to generate and render the text." },
+		{ "Font Asset", "The Text Font Asset used to generate and render the text." },
 		{ "Font Size", "The font size used to render the text." },
 		{ "Character Spacing", "Additional horizontal spacing applied between characters." },
 		{ "Line Spacing", "Additional vertical spacing applied between text lines." },

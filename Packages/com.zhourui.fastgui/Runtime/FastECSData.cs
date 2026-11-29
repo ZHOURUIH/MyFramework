@@ -49,20 +49,20 @@ public struct FastUIUVData
 {
 	public Vector2 mUV;
 }
-// TMP生成材质使用的TEXCOORD0。xy是字形Atlas UV，w保存SDF Scale。
+// Text生成材质使用的TEXCOORD0。xy是字形Atlas UV，w保存SDF Scale。
 [ECS]
-public struct FastUITMPUV0Data
+public struct FastUITextUV0Data
 {
 	public Vector4 mUV;
 }
-// TMP生成材质使用的TEXCOORD1。FastText当前写入Character Mapping坐标。
+// Text生成材质使用的TEXCOORD1。FastText当前写入Character Mapping坐标。
 [ECS]
-public struct FastUITMPUV2Data
+public struct FastUITextUV2Data
 {
 	public Vector2 mUV;
 }
 // FastText最常见的“单行、主字体、单Atlas、无富文本”路径使用的中间结果。
-// 第一阶段仍由TMP完成字符查找与排版，但只把后续几何阶段真正需要的纯数值缓存到EasyECS。
+// 第一阶段仍由Text完成字符查找与排版，但只把后续几何阶段真正需要的纯数值缓存到EasyECS。
 // 第二阶段直接读取这些连续Column写入最终Vertex ECS，不再重新访问Glyph对象，也不经过GeometryBuilder二次拷贝。
 [ECS]
 public struct FastUITextSimpleGlyphData

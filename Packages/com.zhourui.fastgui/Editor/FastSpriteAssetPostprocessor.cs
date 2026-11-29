@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -47,6 +47,13 @@ public sealed class FastSpriteAssetPostprocessor : AssetPostprocessor
 				continue;
 			}
 			renderer.refreshAll();
+		}
+		foreach (FastSpriteMask mask in Resources.FindObjectsOfTypeAll<FastSpriteMask>())
+		{
+			if (!EditorUtility.IsPersistent(mask) && mask.sprite != null && sImportedPaths.Contains(AssetDatabase.GetAssetPath(mask.sprite)))
+			{
+				mask.refresh();
+			}
 		}
 		sImportedPaths.Clear();
 		EditorApplication.QueuePlayerLoopUpdate();

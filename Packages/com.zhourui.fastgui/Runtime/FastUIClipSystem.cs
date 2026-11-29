@@ -159,7 +159,7 @@ public sealed class FastUIClipSystem
 	}
 	public void markGeometryDirty(int renderIndex)
 	{
-		if (renderIndex < 0 || mCullAllDirty)
+		if (mClippedElementCount == 0 || renderIndex < 0 || mCullAllDirty)
 		{
 			return;
 		}
@@ -167,7 +167,7 @@ public sealed class FastUIClipSystem
 	}
 	public void markGeometryRangeDirty(int renderStart, int renderCount)
 	{
-		if (renderCount <= 0 || mCullAllDirty)
+		if (mClippedElementCount == 0 || renderCount <= 0 || mCullAllDirty)
 		{
 			return;
 		}
@@ -175,7 +175,7 @@ public sealed class FastUIClipSystem
 	}
 	public void markTranslatedRange(int renderStart, int renderCount, Vector3 canvasDelta)
 	{
-		if (renderCount <= 0 || canvasDelta == Vector3.zero)
+		if (mClippedElementCount == 0 || renderCount <= 0 || canvasDelta == Vector3.zero)
 		{
 			return;
 		}
@@ -386,7 +386,7 @@ public sealed class FastUIClipSystem
 		{
 			return false;
 		}
-		if (mStructureDirty)
+		if (mStructureDirty || (mClippedElementCount == 0 && mClipCullOutsideCount == 0))
 		{
 			return false;
 		}

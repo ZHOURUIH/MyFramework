@@ -1,4 +1,4 @@
-﻿using UnityEditor;
+using UnityEditor;
 using UnityEngine;
 
 [CustomEditor(typeof(FastSpriteRenderer))]
@@ -15,6 +15,8 @@ public sealed class FastSpriteRendererEditor : Editor
 	private SerializedProperty mTileMode;
 	private SerializedProperty mAdaptiveModeThreshold;
 	private SerializedProperty mMaskInteraction;
+	private SerializedProperty mMaskChannel;
+	private SerializedProperty mTransformTrackingMode;
 	private SerializedProperty mSpriteSortPoint;
 	private SerializedProperty mSortingLayerID;
 	private SerializedProperty mSortingOrder;
@@ -31,6 +33,8 @@ public sealed class FastSpriteRendererEditor : Editor
 		mTileMode = serializedObject.FindProperty("mTileMode");
 		mAdaptiveModeThreshold = serializedObject.FindProperty("mAdaptiveModeThreshold");
 		mMaskInteraction = serializedObject.FindProperty("mMaskInteraction");
+		mMaskChannel = serializedObject.FindProperty("mMaskChannel");
+		mTransformTrackingMode = serializedObject.FindProperty("mTransformTrackingMode");
 		mSpriteSortPoint = serializedObject.FindProperty("mSpriteSortPoint");
 		mSortingLayerID = serializedObject.FindProperty("mSortingLayerID");
 		mSortingOrder = serializedObject.FindProperty("mSortingOrder");
@@ -67,20 +71,18 @@ public sealed class FastSpriteRendererEditor : Editor
 			}
 		}
 
-		using (new EditorGUI.DisabledScope(true))
-		{
-			EditorGUILayout.PropertyField(mMaskInteraction, new GUIContent("Mask Interaction", "Serialized for migration/API parity. SpriteMask rendering is not implemented in FastSpriteRenderer V1."));
-		}
-		if (!mMaskInteraction.hasMultipleDifferentValues &&
+		EditorGUILayout.PropertyField(mMaskInteraction);
+		if (mMaskInteraction.hasMultipleDifferentValues ||
 			(SpriteMaskInteraction)mMaskInteraction.enumValueIndex != SpriteMaskInteraction.None)
 		{
-			EditorGUILayout.HelpBox("SpriteMask interaction is not implemented in FastSpriteRenderer V1. Rendering behaves as None.", MessageType.Warning);
+			EditorGUILayout.PropertyField(mMaskChannel, new GUIContent("Mask Channel", "Use the same channel as the Fast Sprite Mask."));
 		}
 
 		EditorGUILayout.Space(4.0f);
 		EditorGUILayout.LabelField("Additional Settings", EditorStyles.boldLabel);
 		drawSortingLayer();
 		EditorGUILayout.PropertyField(mSortingOrder, new GUIContent("Order in Layer", "Render priority within the selected Sorting Layer."));
+		EditorGUILayout.PropertyField(mTransformTrackingMode);
 
 		if (UnityEngine.Object.FindFirstObjectByType<FastSpriteRenderSystem>() == null)
 		{

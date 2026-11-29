@@ -14,6 +14,7 @@ public enum FastSpriteGroupTransformTrackingMode
 // Atomic sorting unit: the group owns external layer/order while child order remains local.
 [ExecuteAlways]
 [DisallowMultipleComponent]
+[AddComponentMenu("FastGUI/Sprites/Fast Sprite Sort Group")]
 public sealed class FastSpriteSortGroup : MonoBehaviour
 {
 	[SerializeField] private int mSortingLayerID;

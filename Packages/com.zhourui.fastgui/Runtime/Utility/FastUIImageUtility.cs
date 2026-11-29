@@ -42,6 +42,26 @@ public static class FastUIImageUtility
 		Vector4 inner = DataUtility.GetInnerUV(sprite);
 		return new Rect(inner.x, inner.y, inner.z - inner.x, inner.w - inner.y);
 	}
+	public static Vector4 getNormalizedPadding(Sprite sprite)
+	{
+		if (sprite == null)
+		{
+			return Vector4.zero;
+		}
+		Vector2 size = sprite.rect.size;
+		float width = Mathf.RoundToInt(size.x);
+		float height = Mathf.RoundToInt(size.y);
+		Vector4 padding = DataUtility.GetPadding(sprite);
+		return new Vector4(padding.x / width, padding.y / height, padding.z / width, padding.w / height);
+	}
+	public static Rect applyPadding(Rect rect, Vector4 padding)
+	{
+		return Rect.MinMaxRect(
+			rect.x + rect.width * padding.x,
+			rect.y + rect.height * padding.y,
+			rect.x + rect.width * (1.0f - padding.z),
+			rect.y + rect.height * (1.0f - padding.w));
+	}
 	public static Vector2 getNativeSize(Sprite sprite)
 	{
 		if (sprite == null)

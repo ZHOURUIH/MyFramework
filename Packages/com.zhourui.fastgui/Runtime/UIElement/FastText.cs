@@ -1,4 +1,4 @@
-﻿using TMPro;
+using UnityEngine.TextCore.Text;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.TextCore;
@@ -32,6 +32,18 @@ public enum FastUITextOverflowMode
 	Overflow = 0,
 	Truncate = 1,
 }
+public enum FastTextAlignmentOptions
+{
+	TopLeft = 0x101,
+	Top = 0x102,
+	TopRight = 0x104,
+	Left = 0x201,
+	Center = 0x202,
+	Right = 0x204,
+	BottomLeft = 0x401,
+	Bottom = 0x402,
+	BottomRight = 0x404,
+}
 [DisallowMultipleComponent]
 [RequireComponent(typeof(RectTransform))]
 public class FastText : FastUIRenderElement
@@ -39,14 +51,14 @@ public class FastText : FastUIRenderElement
 	protected sealed class SharedAsciiCharacterCache
 	{
 		public int mCharacterCount;
-		public TMP_Character[] mCharacters;
+		public Character[] mCharacters;
 		public ulong mPrimaryAtlasAsciiMaskLow;
 		public ulong mPrimaryAtlasAsciiMaskHigh;
 		public FastDictionary<int, ushort[]> mSimpleNumberMetricRowsByFontSizeBits;
 		public int mSimpleNumberMetricVersion;
 	}
-	protected static readonly TMP_Character[] EMPTY_ASCII_CHARACTER_CACHE = new TMP_Character[128];
-	protected static readonly FastDictionary<TMP_FontAsset, SharedAsciiCharacterCache> SHARED_ASCII_CHARACTER_CACHE = new();
+	protected static readonly Character[] EMPTY_ASCII_CHARACTER_CACHE = new Character[128];
+	protected static readonly FastDictionary<FontAsset, SharedAsciiCharacterCache> SHARED_ASCII_CHARACTER_CACHE = new();
 	protected struct LineLayout
 	{
 		public int mStart;
@@ -61,8 +73,8 @@ public class FastText : FastUIRenderElement
 	}
 	protected struct GlyphLayout
 	{
-		public TMP_Character mCharacter;
-		public TMP_FontAsset mFont;
+		public Character mCharacter;
+		public FontAsset mFont;
 		public int mAtlasIndex;
 		public int mLineIndex;
 		public int mWordGapIndex;
@@ -73,7 +85,7 @@ public class FastText : FastUIRenderElement
 	}
 	protected struct RenderRunLayout
 	{
-		public TMP_FontAsset mFont;
+		public FontAsset mFont;
 		public int mAtlasIndex;
 		public int mGlyphStart;
 		public int mGlyphCount;
@@ -81,9 +93,12 @@ public class FastText : FastUIRenderElement
 		public Texture mTexture;
 		public float mPadding;
 	}
-	[SerializeField] protected TMP_FontAsset mFont;
+	[SerializeField] protected FontAsset mFont;
 	[SerializeField, TextArea] protected string mText = string.Empty;
 	[SerializeField] protected float mFontSize = 36.0f;
+	[SerializeField] protected float mItalicSlant;
+	[SerializeField] protected bool mBold;
+	[SerializeField] protected bool mRelativeCharacterSpacing;
 	[SerializeField] protected float mCharacterSpacing;
 	[SerializeField] protected float mLineSpacing;
 	[SerializeField] protected bool mWordWrap = true;
@@ -95,10 +110,13 @@ public class FastText : FastUIRenderElement
 	protected Texture mRenderTexture;
 	protected Material mLastFontMaterial;
 	protected bool mMaterialOverride;
+	private Material mWritableStyleMaterial;
+	private Dictionary<FontAsset, Material> mFallbackStyleMaterials;
+	private bool mStyleMaterialDirty;
 	protected float mMaterialPadding;
-	protected TMP_Character[] mAsciiCharacterCache = EMPTY_ASCII_CHARACTER_CACHE;
+	protected Character[] mAsciiCharacterCache = EMPTY_ASCII_CHARACTER_CACHE;
 	// ：Primary Atlas ASCII合法性由Shared Character Cache一次性编码成128bit位图。
-	// 重复setText热路径只做char范围+bit测试，不再逐字符解引用TMP_Character/Glyph/atlasIndex。
+	// 重复setText热路径只做char范围+bit测试，不再逐字符解引用Character/Glyph/atlasIndex。
 	protected ulong mPrimaryAtlasAsciiMaskLow;
 	protected ulong mPrimaryAtlasAsciiMaskHigh;
 	protected LineLayout mFirstLine;
@@ -124,7 +142,7 @@ public class FastText : FastUIRenderElement
 	protected int mRenderRunCount;
 	protected int mFallbackGlyphCount;
 	protected int mMultiAtlasGlyphCount;
-	protected TMP_FontAsset[] mFallbackSearchPath;
+	protected FontAsset[] mFallbackSearchPath;
 	protected List<FastTextAtlasRun> mAtlasRunElements;
 	protected RectTransform mAtlasRunRoot;
 	protected bool mUsingAtlasRunElements;
@@ -135,13 +153,13 @@ public class FastText : FastUIRenderElement
 	// 同Epoch第二次及以后修改如果仍可证明是Primary Atlas单Run，只保留最终字符串，Flush时统一消费最终Layout。
 	protected int mLastImmediateTextMutationEpoch = int.MinValue;
 	protected ushort[] mSimpleNumberMetricRows;
-	protected TMP_FontAsset mSimpleNumberMetricRowsFont;
+	protected FontAsset mSimpleNumberMetricRowsFont;
 	protected int mSimpleNumberMetricRowsFontSizeBits;
 	protected SharedAsciiCharacterCache mSimpleNumberMetricSharedCache;
 	protected int mSimpleNumberMetricSharedVersion;
 	// ：Simple Primary Layout每次Rebuild都会重复读取Font face/atlas以及Text+Canvas lossyScale。
 	// 字体/字号常量按FastText缓存；SDF相对缩放使用FastCanvas独立Scale版本，只在真实Scale变化时失效。
-	protected TMP_FontAsset mSimpleLayoutMetricsFont;
+	protected FontAsset mSimpleLayoutMetricsFont;
 	protected int mSimpleLayoutMetricsFontSizeBits;
 	protected bool mSimpleLayoutMetricsValid;
 	protected float mSimpleLayoutFontScale;
@@ -164,7 +182,7 @@ public class FastText : FastUIRenderElement
 	protected static bool sRepeatedTextMutationDeferredRunSyncEnabled = true;
 	protected static int sRepeatedTextMutationDeferredRunSyncHitCount;
 	protected static bool sPrimaryAtlasAsciiMaskFastCheckEnabled = true;
-	// ：Simple Primary Layout复用已有128bit Primary Atlas ASCII位图，避免逐字符TMP_Character/Glyph/atlasIndex对象链检查。
+	// ：Simple Primary Layout复用已有128bit Primary Atlas ASCII位图，避免逐字符Character/Glyph/atlasIndex对象链检查。
 	// 不新增per-Text缓存或生命周期状态；仅替换同语义eligibility读取方式。
 	protected static bool sSimpleLayoutPrimaryAtlasMaskEligibilityEnabled = false;
 	// ：Simple Primary Layout成功时，旧persistent glyph count会在本次重建末尾被最终count覆盖，
@@ -265,7 +283,7 @@ public class FastText : FastUIRenderElement
 	{
 		return sSimpleLayoutDeferredPersistentGlyphClearEnabled;
 	}
-	public TMP_FontAsset getFont()
+	public FontAsset getFont()
 	{
 		return mFont;
 	}
@@ -386,7 +404,7 @@ public class FastText : FastUIRenderElement
 		Material source = mMaterial != null ? mMaterial : defaultMaterial;
 		return FastUITextRenderMaterialCache.get(source, getRenderTexture());
 	}
-	public override bool requiresTMPVertexLayout()
+	public override bool requiresTextVertexLayout()
 	{
 		return true;
 	}
@@ -408,7 +426,7 @@ public class FastText : FastUIRenderElement
 	{
 		return true;
 	}
-	public void setFont(TMP_FontAsset font)
+	public void setFont(FontAsset font)
 	{
 		if (mFont == font)
 		{
@@ -420,6 +438,10 @@ public class FastText : FastUIRenderElement
 			mMaterialOverride = false;
 		}
 		mFont = font;
+		if (mWritableStyleMaterial != null && font != null)
+		{
+			syncStyleAtlas(mWritableStyleMaterial, font);
+		}
 		invalidateSimpleLayoutMetricsCache();
 		invalidateSimpleNumberMetricRows();
 		refreshCharacterCache();
@@ -431,6 +453,10 @@ public class FastText : FastUIRenderElement
 		Material fontMaterial = mFont != null ? mFont.material : null;
 		mMaterialOverride = material != null && material != fontMaterial;
 		Material effectiveMaterial = material != null ? material : fontMaterial;
+		if (mWritableStyleMaterial != null && mWritableStyleMaterial != effectiveMaterial)
+		{
+			destroyStyleMaterials();
+		}
 		Texture texture = getMaterialTexture(effectiveMaterial);
 		if (texture == null && mFont != null)
 		{
@@ -492,6 +518,38 @@ public class FastText : FastUIRenderElement
 	public void clearMaterialOverride()
 	{
 		setMaterial(null);
+	}
+	public Material getWritableStyleMaterial()
+	{
+		if (mMaterial == null)
+		{
+			return null;
+		}
+		if (mWritableStyleMaterial == null)
+		{
+			mWritableStyleMaterial = new Material(mMaterial) { hideFlags = HideFlags.HideAndDontSave };
+			setMaterial(mWritableStyleMaterial);
+		}
+		mStyleMaterialDirty = true;
+		mCanvas?.queueTextStyle(this);
+		return mWritableStyleMaterial;
+	}
+	internal void flushStyleMaterial()
+	{
+		if (!mStyleMaterialDirty || mWritableStyleMaterial != mMaterial)
+		{
+			return;
+		}
+		mStyleMaterialDirty = false;
+		if (mFallbackStyleMaterials != null)
+		{
+			foreach (var pair in mFallbackStyleMaterials)
+			{
+				syncFallbackStyleMaterial(pair.Key, pair.Value);
+			}
+		}
+		notifyMaterialPropertiesChanged();
+		setLayoutDirty();
 	}
 	public void notifyMaterialPropertiesChanged()
 	{
@@ -628,8 +686,8 @@ public class FastText : FastUIRenderElement
 				{
 					return false;
 				}
-				TMP_Character oldCharacter = mAsciiCharacterCache[oldValue];
-				TMP_Character newCharacter = mAsciiCharacterCache[newValue];
+				Character oldCharacter = mAsciiCharacterCache[oldValue];
+				Character newCharacter = mAsciiCharacterCache[newValue];
 				if (!hasEquivalentSimpleGlyphMetrics(oldCharacter, newCharacter, fontScale))
 				{
 					return false;
@@ -663,7 +721,7 @@ public class FastText : FastUIRenderElement
 		mCanvas.markTextElementUV0Dirty(this);
 		return true;
 	}
-	private bool hasEquivalentSimpleGlyphMetrics(TMP_Character oldCharacter, TMP_Character newCharacter, float fontScale)
+	private bool hasEquivalentSimpleGlyphMetrics(Character oldCharacter, Character newCharacter, float fontScale)
 	{
 		if (oldCharacter == null || newCharacter == null || oldCharacter.glyph == null || newCharacter.glyph == null ||
 			oldCharacter.glyph.atlasIndex != 0 || newCharacter.glyph.atlasIndex != 0)
@@ -967,6 +1025,10 @@ public class FastText : FastUIRenderElement
 	protected override void OnEnable()
 	{
 		base.OnEnable();
+		if (mStyleMaterialDirty)
+		{
+			mCanvas?.queueTextStyle(this);
+		}
 		if ((mAtlasRunElements != null && mAtlasRunElements.Count > 0) || fontMayUseMultipleRuns())
 		{
 			ensureLayout();
@@ -1004,9 +1066,18 @@ public class FastText : FastUIRenderElement
 		setLayoutDirty();
 		base.OnDidApplyAnimationProperties();
 	}
+	protected override void OnTransformParentChanged()
+	{
+		base.OnTransformParentChanged();
+		if (mStyleMaterialDirty)
+		{
+			mCanvas?.queueTextStyle(this);
+		}
+	}
 	protected override void OnDestroy()
 	{
 		destroyRenderRunElements();
+		destroyStyleMaterials();
 		mSimpleGlyphECS?.Dispose();
 		mSimpleGlyphECS = null;
 		base.OnDestroy();
@@ -1170,8 +1241,8 @@ public class FastText : FastUIRenderElement
 				lineHasGeometry = false;
 				continue;
 			}
-			TMP_Character character = null;
-			TMP_FontAsset sourceFont = null;
+			Character character = null;
+			FontAsset sourceFont = null;
 			Glyph glyph = null;
 			float glyphScale = 0.0f;
 			float advance;
@@ -1184,7 +1255,7 @@ public class FastText : FastUIRenderElement
 				glyph = character.glyph;
 				float sourceFontScale = getFontScale(sourceFont.faceInfo);
 				glyphScale = getGlyphScale(character, glyph, sourceFontScale);
-				advance = glyph.metrics.horizontalAdvance * glyphScale + mCharacterSpacing;
+				advance = glyph.metrics.horizontalAdvance * glyphScale + getLayoutCharacterSpacing();
 			}
 			else
 			{
@@ -1246,9 +1317,8 @@ public class FastText : FastUIRenderElement
 		addLine(lineStart, mText.Length, trimEndSpacing(lineWidth, lineHasCharacter),
 			lineAppliedWordGapCount, Mathf.Max(lineVisibleGlyphCount - 1, 0), lineGeometryMinX, lineGeometryMaxX, lineHasGeometry, true);
 		mPreferredWidth = Mathf.Max(mPreferredWidth, trimEndSpacing(unwrappedWidth, lineHasCharacter));
-		float lineAdvance = Mathf.Max(faceInfo.lineHeight * primaryFontScale + mLineSpacing, 0.01f);
-		mPreferredHeight = Mathf.Max(faceInfo.ascentLine * primaryFontScale - faceInfo.descentLine * primaryFontScale, 0.0f) + Mathf.Max(0, mLineCount - 1) * lineAdvance;
 		mUsingAtlasRunElements = shouldUseAtlasRunElements();
+		getLayoutMetrics(out _, out _, out _, out mPreferredHeight);
 	}
 	private bool isSimplePrimaryLayoutTextEligible()
 	{
@@ -1277,7 +1347,7 @@ public class FastText : FastUIRenderElement
 			{
 				return false;
 			}
-			TMP_Character character = mAsciiCharacterCache[value];
+			Character character = mAsciiCharacterCache[value];
 			if (character == null || character.glyph == null || character.glyph.atlasIndex != 0)
 			{
 				return false;
@@ -1287,7 +1357,7 @@ public class FastText : FastUIRenderElement
 	}
 	private bool tryRebuildSimpleSingleLinePrimaryLayout()
 	{
-		if (mWordWrap ||
+		if (mBold || mItalicSlant != 0.0f || mWordWrap ||
 			mOverflowMode == FastUITextOverflowMode.Truncate ||
 			mHorizontalAlignment > FastUITextHorizontalAlignment.Right ||
 			mVerticalAlignment > FastUITextVerticalAlignment.Bottom ||
@@ -1320,12 +1390,12 @@ public class FastText : FastUIRenderElement
 		var sdfScaleColumn = glyphData.getSDFScaleColumn();
 		for (int i = 0; i < mText.Length; ++i)
 		{
-			TMP_Character character = mAsciiCharacterCache[mText[i]];
+			Character character = mAsciiCharacterCache[mText[i]];
 			Glyph glyph = character.glyph;
 			float glyphScale = getGlyphScale(character, glyph, fontScale);
 			float glyphPenX = lineWidth;
 			GlyphMetrics metrics = glyph.metrics;
-			lineWidth += metrics.horizontalAdvance * glyphScale + mCharacterSpacing;
+			lineWidth += metrics.horizontalAdvance * glyphScale + getLayoutCharacterSpacing();
 			if (metrics.width <= 0.0f || metrics.height <= 0.0f)
 			{
 				continue;
@@ -1375,7 +1445,7 @@ public class FastText : FastUIRenderElement
 		return true;
 	}
 	// 诊断路径：只在Canvas显式开启Dirty分析时调用。生产ensureLayout/rebuildLayout保持原样。
-	private int appendGlyphLayout(TMP_Character character, TMP_FontAsset font, int atlasIndex, int lineIndex,
+	private int appendGlyphLayout(Character character, FontAsset font, int atlasIndex, int lineIndex,
 									int wordGapIndex, int characterGapIndex, float penX, float glyphScale, Color32 richColor)
 	{
 		ensureGlyphLayoutCapacity(mGlyphLayoutCount + 1);
@@ -1391,7 +1461,7 @@ public class FastText : FastUIRenderElement
 		mGlyphLayouts[index].mRichColor = richColor;
 		return index;
 	}
-	private void appendRenderRun(TMP_FontAsset font, int atlasIndex, Texture atlasTexture, int glyphIndex)
+	private void appendRenderRun(FontAsset font, int atlasIndex, Texture atlasTexture, int glyphIndex)
 	{
 		if (mRenderRunCount > 0)
 		{
@@ -1414,7 +1484,7 @@ public class FastText : FastUIRenderElement
 			mGlyphCount = 1,
 			mBaseMaterial = material,
 			mTexture = atlasTexture,
-			mPadding = material != null ? Mathf.Max(ShaderUtilities.GetPadding(material, false, false), 0.0f) : 0.0f,
+			mPadding = material != null ? Mathf.Max(FastUITextMaterialUtility.getPadding(material, false, mBold), 0.0f) : 0.0f,
 		});
 	}
 	private void ensureSimpleGlyphECSCount(int required)
@@ -1452,7 +1522,7 @@ public class FastText : FastUIRenderElement
 		}
 		glyphCount = mGlyphLayoutCount;
 		vertexCount = glyphCount * 4;
-		return renderer.refreshSimpleTMPTextUV0Slot(slot, glyphData, glyphStart, glyphCount);
+		return renderer.refreshSimpleTextTextUV0Slot(slot, glyphData, glyphStart, glyphCount);
 	}
 	private int getSimpleGlyphSlotCapacity(int glyphCount)
 	{
@@ -1484,7 +1554,7 @@ public class FastText : FastUIRenderElement
 				{
 					return 0;
 				}
-				TMP_Character character = mAsciiCharacterCache[value];
+				Character character = mAsciiCharacterCache[value];
 				if (character == null || character.glyph == null || character.glyph.atlasIndex != 0)
 				{
 					return 0;
@@ -1592,24 +1662,30 @@ public class FastText : FastUIRenderElement
 	}
 	private float getCharacterAdvance(uint unicode, float fontScale)
 	{
-		if (!tryGetCharacter(unicode, false, out TMP_Character character, out TMP_FontAsset sourceFont))
+		if (!tryGetCharacter(unicode, false, out Character character, out FontAsset sourceFont))
 		{
 			return 0.0f;
 		}
 		Glyph glyph = character.glyph;
 		float sourceFontScale = sourceFont != null ? getFontScale(sourceFont.faceInfo) : fontScale;
-		return glyph.metrics.horizontalAdvance * getGlyphScale(character, glyph, sourceFontScale) + mCharacterSpacing;
+		return glyph.metrics.horizontalAdvance * getGlyphScale(character, glyph, sourceFontScale) + getLayoutCharacterSpacing();
 	}
 	private float getTabAdvance(float fontScale)
 	{
 		float space = getCharacterAdvance(' ', fontScale);
 		return space > 0.0f ? space * 4.0f : mFontSize;
 	}
+	private float getLayoutCharacterSpacing()
+	{
+		float em = mFontSize * 0.01f;
+		float spacing = mRelativeCharacterSpacing ? mCharacterSpacing * em : mCharacterSpacing;
+		return mBold && mFont != null ? spacing + mFont.boldStyleSpacing * em : spacing;
+	}
 	private float trimEndSpacing(float width, bool hasCharacter)
 	{
-		return hasCharacter ? Mathf.Max(0.0f, width - mCharacterSpacing) : 0.0f;
+		return hasCharacter ? Mathf.Max(0.0f, width - getLayoutCharacterSpacing()) : 0.0f;
 	}
-	private bool tryGetLayoutCharacter(uint unicode, bool countMissing, out TMP_Character character, out TMP_FontAsset sourceFont)
+	private bool tryGetLayoutCharacter(uint unicode, bool countMissing, out Character character, out FontAsset sourceFont)
 	{
 		if (mFont != null && unicode < mAsciiCharacterCache.Length)
 		{
@@ -1622,7 +1698,7 @@ public class FastText : FastUIRenderElement
 		}
 		return tryGetCharacter(unicode, countMissing, out character, out sourceFont);
 	}
-	private bool tryGetCharacter(uint unicode, bool countMissing, out TMP_Character character, out TMP_FontAsset sourceFont)
+	private bool tryGetCharacter(uint unicode, bool countMissing, out Character character, out FontAsset sourceFont)
 	{
 		character = null;
 		sourceFont = null;
@@ -1649,7 +1725,7 @@ public class FastText : FastUIRenderElement
 		}
 		return false;
 	}
-	private bool tryFindCharacter(TMP_FontAsset font, uint unicode, int depth, out TMP_Character character, out TMP_FontAsset sourceFont)
+	private bool tryFindCharacter(FontAsset font, uint unicode, int depth, out Character character, out FontAsset sourceFont)
 	{
 		character = null;
 		sourceFont = null;
@@ -1681,7 +1757,7 @@ public class FastText : FastUIRenderElement
 		}
 		for (int i = 0; i < fallbackTable.Count; ++i)
 		{
-			TMP_FontAsset fallback = fallbackTable[i];
+			FontAsset fallback = fallbackTable[i];
 			if (fallback == null || isFontInFallbackPath(fallback, depth))
 			{
 				continue;
@@ -1693,7 +1769,7 @@ public class FastText : FastUIRenderElement
 		}
 		return false;
 	}
-	private bool isFontInFallbackPath(TMP_FontAsset font, int depth)
+	private bool isFontInFallbackPath(FontAsset font, int depth)
 	{
 		for (int i = 0; i <= depth; ++i)
 		{
@@ -1723,9 +1799,9 @@ public class FastText : FastUIRenderElement
 		{
 			texture = mFont.atlasTexture;
 		}
-		float padding = effectiveMaterial != null ? Mathf.Max(ShaderUtilities.GetPadding(effectiveMaterial, false, false), 0.0f) : 0.0f;
+		float padding = effectiveMaterial != null ? Mathf.Max(FastUITextMaterialUtility.getPadding(effectiveMaterial, false, false), 0.0f) : 0.0f;
 		SharedAsciiCharacterCache shared = getSharedAsciiCharacterCache(mFont);
-		TMP_Character[] asciiCharacters = shared != null ? shared.mCharacters : EMPTY_ASCII_CHARACTER_CACHE;
+		Character[] asciiCharacters = shared != null ? shared.mCharacters : EMPTY_ASCII_CHARACTER_CACHE;
 		ulong primaryMaskLow = shared != null ? shared.mPrimaryAtlasAsciiMaskLow : 0UL;
 		ulong primaryMaskHigh = shared != null ? shared.mPrimaryAtlasAsciiMaskHigh : 0UL;
 		return new FastUITextCloneFontData(mFont, sourceMaterial, effectiveMaterial, texture, fontMaterial, materialOverride, padding, asciiCharacters, primaryMaskLow, primaryMaskHigh);
@@ -1767,7 +1843,7 @@ public class FastText : FastUIRenderElement
 		mSimpleNumberMetricSharedCache = null;
 		mSimpleNumberMetricSharedVersion = 0;
 	}
-	private static void invalidateSharedSimpleNumberMetricRows(TMP_FontAsset font)
+	private static void invalidateSharedSimpleNumberMetricRows(FontAsset font)
 	{
 		if (font != null && SHARED_ASCII_CHARACTER_CACHE.TryGetValue(font, out SharedAsciiCharacterCache shared) && shared != null)
 		{
@@ -1808,7 +1884,7 @@ public class FastText : FastUIRenderElement
 		mSimpleNumberMetricSharedVersion = shared.mSimpleNumberMetricVersion;
 		return rows;
 	}
-	private static ushort[] buildSimpleNumberMetricRows(TMP_FontAsset font, float fontSize, TMP_Character[] characters)
+	private static ushort[] buildSimpleNumberMetricRows(FontAsset font, float fontSize, Character[] characters)
 	{
 		ushort[] rows = new ushort[10];
 		if (font == null || characters == null || characters.Length <= '9')
@@ -1821,7 +1897,7 @@ public class FastText : FastUIRenderElement
 		float fontScale = fontSize / pointSize * faceScale;
 		for (int oldDigit = 0; oldDigit < 10; ++oldDigit)
 		{
-			TMP_Character oldCharacter = characters['0' + oldDigit];
+			Character oldCharacter = characters['0' + oldDigit];
 			for (int newDigit = 0; newDigit < 10; ++newDigit)
 			{
 				if (hasEquivalentSimpleGlyphMetricsStatic(oldCharacter, characters['0' + newDigit], fontScale))
@@ -1832,7 +1908,7 @@ public class FastText : FastUIRenderElement
 		}
 		return rows;
 	}
-	private static bool hasEquivalentSimpleGlyphMetricsStatic(TMP_Character oldCharacter, TMP_Character newCharacter, float fontScale)
+	private static bool hasEquivalentSimpleGlyphMetricsStatic(Character oldCharacter, Character newCharacter, float fontScale)
 	{
 		if (oldCharacter == null ||
 			newCharacter == null ||
@@ -1863,7 +1939,7 @@ public class FastText : FastUIRenderElement
 			   simpleMetricEqual(oldMetrics.width * oldScale, newMetrics.width * newScale) &&
 			   simpleMetricEqual(oldMetrics.height * oldScale, newMetrics.height * newScale);
 	}
-	private static void buildPrimaryAtlasAsciiMasks(TMP_Character[] characters, out ulong maskLow, out ulong maskHigh)
+	private static void buildPrimaryAtlasAsciiMasks(Character[] characters, out ulong maskLow, out ulong maskHigh)
 	{
 		maskLow = 0UL;
 		maskHigh = 0UL;
@@ -1877,7 +1953,7 @@ public class FastText : FastUIRenderElement
 			bool valid = i == '\r' || i == '\n' || i == '\t';
 			if (!valid)
 			{
-				TMP_Character character = characters[i];
+				Character character = characters[i];
 				valid = character != null && character.glyph != null && character.glyph.atlasIndex == 0;
 			}
 			if (!valid)
@@ -1894,7 +1970,7 @@ public class FastText : FastUIRenderElement
 			}
 		}
 	}
-	private static SharedAsciiCharacterCache getSharedAsciiCharacterCache(TMP_FontAsset font)
+	private static SharedAsciiCharacterCache getSharedAsciiCharacterCache(FontAsset font)
 	{
 		if (font == null)
 		{
@@ -1909,7 +1985,7 @@ public class FastText : FastUIRenderElement
 		{
 			return shared;
 		}
-		TMP_Character[] characters = new TMP_Character[128];
+		Character[] characters = new Character[128];
 		if (table != null)
 		{
 			for (int i = 0; i < characters.Length; ++i)
@@ -2004,7 +2080,7 @@ public class FastText : FastUIRenderElement
 		float faceScale = faceInfo.scale > 0.0f ? faceInfo.scale : 1.0f;
 		return mFontSize / pointSize * faceScale;
 	}
-	private float getGlyphScale(TMP_Character character, Glyph glyph, float fontScale)
+	private float getGlyphScale(Character character, Glyph glyph, float fontScale)
 	{
 		float characterScale = character.scale > 0.0f ? character.scale : 1.0f;
 		float glyphScale = glyph.scale > 0.0f ? glyph.scale : 1.0f;
@@ -2040,7 +2116,7 @@ public class FastText : FastUIRenderElement
 		}
 	}
 
-	// TMP Truncate is a layout overflow rule, not a requirement that the padded
+	// Text Truncate is a layout overflow rule, not a requirement that the padded
 	// SDF quad be fully contained by the RectTransform. Material padding is allowed
 	// to extend outside the logical text bounds.
 	private int getTruncateVisibleLineCount(Rect rect, float ascent, float descent, float lineAdvance)
@@ -2086,7 +2162,7 @@ public class FastText : FastUIRenderElement
 			{
 				continue;
 			}
-			// Match TMP's logical horizontal overflow test. Do not include SDF material
+			// Match Text's logical horizontal overflow test. Do not include SDF material
 			// padding here; padding belongs to rendering, not text-container fit.
 			float logicalEnd = layout.mPenX + glyph.metrics.horizontalAdvance * layout.mGlyphScale;
 			if (logicalEnd > maxWidth + EPSILON)
@@ -2204,6 +2280,18 @@ public class FastText : FastUIRenderElement
 		float fontScale = getFontScale(faceInfo);
 		ascent = faceInfo.ascentLine * fontScale;
 		descent = faceInfo.descentLine * fontScale;
+		if (mUsingAtlasRunElements)
+		{
+			ascent = float.NegativeInfinity;
+			descent = float.PositiveInfinity;
+			for (int i = 0; i < mRenderRunCount; ++i)
+			{
+				FaceInfo runFace = getRenderRunLayout(i).mFont.faceInfo;
+				float runScale = getFontScale(runFace);
+				ascent = Mathf.Max(ascent, runFace.ascentLine * runScale);
+				descent = Mathf.Min(descent, runFace.descentLine * runScale);
+			}
+		}
 		lineAdvance = Mathf.Max(faceInfo.lineHeight * fontScale + mLineSpacing, 0.01f);
 		int lineCount = Mathf.Max(mLineCount, 1);
 		textHeight = Mathf.Max(ascent - descent, 0.0f) + Mathf.Max(0, lineCount - 1) * lineAdvance;
@@ -2381,11 +2469,7 @@ public class FastText : FastUIRenderElement
 			buildSimpleSingleLinePrimaryGlyphRange(builder, canvasWorldToLocal);
 			return;
 		}
-		FaceInfo faceInfo = mFont.faceInfo;
-		float fontScale = getFontScale(faceInfo);
-		float ascent = faceInfo.ascentLine * fontScale;
-		float descent = faceInfo.descentLine * fontScale;
-		float lineAdvance = Mathf.Max(faceInfo.lineHeight * fontScale + mLineSpacing, 0.01f);
+		getLayoutMetrics(out float ascent, out float descent, out float lineAdvance, out _);
 		Rect rect = mRectTransform.rect;
 		int renderLineCount = getTruncateVisibleLineCount(rect, ascent, descent, lineAdvance);
 		if (renderLineCount <= 0)
@@ -2478,7 +2562,7 @@ public class FastText : FastUIRenderElement
 		Vector3 topLeft = new(left + translation.x, top + translation.y, translation.z);
 		Vector3 topRight = new(right + translation.x, top + translation.y, translation.z);
 		Vector3 bottomRight = new(right + translation.x, bottom + translation.y, translation.z);
-		builder.AddTMPQuad(bottomLeft, topLeft, topRight, bottomRight,
+		builder.AddTextQuad(bottomLeft, topLeft, topRight, bottomRight,
 			new Vector4(uvLeft, uvBottom, 0.0f, sdfScale), new Vector4(uvLeft, uvTop, 0.0f, sdfScale),
 			new Vector4(uvRight, uvTop, 0.0f, sdfScale), new Vector4(uvRight, uvBottom, 0.0f, sdfScale),
 			new Vector2(0.0f, 0.0f), new Vector2(0.0f, 1.0f), new Vector2(1.0f, 1.0f), new Vector2(1.0f, 0.0f));
@@ -2495,7 +2579,7 @@ public class FastText : FastUIRenderElement
 		Vector3 topLeft = geometryMatrix.MultiplyPoint3x4(new(left, top, 0.0f));
 		Vector3 topRight = geometryMatrix.MultiplyPoint3x4(new(right, top, 0.0f));
 		Vector3 bottomRight = geometryMatrix.MultiplyPoint3x4(new(right, bottom, 0.0f));
-		builder.AddTMPQuad(bottomLeft, topLeft, topRight, bottomRight,
+		builder.AddTextQuad(bottomLeft, topLeft, topRight, bottomRight,
 			new Vector4(uvLeft, uvBottom, 0.0f, sdfScale), new Vector4(uvLeft, uvTop, 0.0f, sdfScale),
 			new Vector4(uvRight, uvTop, 0.0f, sdfScale), new Vector4(uvRight, uvBottom, 0.0f, sdfScale),
 			new Vector2(0.0f, 0.0f), new Vector2(0.0f, 1.0f), new Vector2(1.0f, 1.0f), new Vector2(1.0f, 0.0f));
@@ -2526,7 +2610,7 @@ public class FastText : FastUIRenderElement
 		float lineStartX = getLineStartX(rect, 0);
 		bool translationOnly = tryGetGeometryTranslation(out Vector3 translation);
 		Matrix4x4 geometryMatrix = translationOnly ? Matrix4x4.identity : getGeometryLocalToCanvasMatrix(canvasWorldToLocal);
-		result = renderer.rebuildSimpleTMPTextSlot(slot, glyphData, glyphStart, glyphCount, glyphCapacity, lineStartX, baseline,
+		result = renderer.rebuildSimpleTextTextSlot(slot, glyphData, glyphStart, glyphCount, glyphCapacity, lineStartX, baseline,
 			translationOnly, translation, geometryMatrix, color);
 		return true;
 	}
@@ -2562,7 +2646,7 @@ public class FastText : FastUIRenderElement
 		glyphCount = persistentGlyphCount;
 		int glyphCapacity = mCanvas.getPersistentTextGlyphCapacity(this);
 		int previousActiveVertexCount = renderer.getSimpleTextActiveVertexCount(slot);
-		result = renderer.prepareSimpleTMPTextSlot(slot, glyphCount, glyphCapacity);
+		result = renderer.prepareSimpleTextTextSlot(slot, glyphCount, glyphCapacity);
 		writeUV = (flags & (FastUIDirtyFlags.Geometry | FastUIDirtyFlags.UV)) != 0 ||
 			result.mVertexRangeChanged || result.mIndexCountChanged || result.mIndexCapacityChanged;
 		writeColor = (flags & FastUIDirtyFlags.Color) != 0 || glyphCount * 4 > previousActiveVertexCount ||
@@ -2601,7 +2685,7 @@ public class FastText : FastUIRenderElement
 		});
 		return true;
 	}
-	private void addGlyph(FastUIGeometryBuilder builder, float penX, float baseline, TMP_Character character, TMP_FontAsset sourceFont,
+	private void addGlyph(FastUIGeometryBuilder builder, float penX, float baseline, Character character, FontAsset sourceFont,
 	float glyphScale, float paddingPixels, Color32 richColor, bool translationOnly, Vector3 translation, Matrix4x4 geometryMatrix,
 	float sdfScaleFactor)
 	{
@@ -2614,30 +2698,39 @@ public class FastText : FastUIRenderElement
 		float top = baseline + metrics.horizontalBearingY * glyphScale + paddingPosition;
 		float right = left + metrics.width * glyphScale + paddingPosition * 2.0f;
 		float bottom = top - metrics.height * glyphScale - paddingPosition * 2.0f;
+		float topOffset = 0.0f;
+		float bottomOffset = 0.0f;
+		if (mItalicSlant != 0.0f)
+		{
+			FaceInfo face = (sourceFont != null ? sourceFont : mFont).faceInfo;
+			float center = baseline + (face.capLine - face.baseline) * glyphScale * 0.5f;
+			topOffset = (top - center) * mItalicSlant;
+			bottomOffset = (bottom - center) * mItalicSlant;
+		}
 		float atlasWidth = Mathf.Max(sourceFont != null ? sourceFont.atlasWidth : mFont.atlasWidth, 1);
 		float atlasHeight = Mathf.Max(sourceFont != null ? sourceFont.atlasHeight : mFont.atlasHeight, 1);
 		float uvLeft = (glyphRect.x - paddingPixels) / atlasWidth;
 		float uvBottom = (glyphRect.y - paddingPixels) / atlasHeight;
 		float uvRight = (glyphRect.x + glyphRect.width + paddingPixels) / atlasWidth;
 		float uvTop = (glyphRect.y + glyphRect.height + paddingPixels) / atlasHeight;
-		float sdfScale = Mathf.Max(glyphScale * sdfScaleFactor, 0.000001f);
+		float sdfScale = Mathf.Max(glyphScale * sdfScaleFactor, 0.000001f) * (mBold ? -1.0f : 1.0f);
 		Vector3 bottomLeft;
 		Vector3 topLeft;
 		Vector3 topRight;
 		Vector3 bottomRight;
 		if (translationOnly)
 		{
-			bottomLeft = new Vector3(left, bottom, 0.0f) + translation;
-			topLeft = new Vector3(left, top, 0.0f) + translation;
-			topRight = new Vector3(right, top, 0.0f) + translation;
-			bottomRight = new Vector3(right, bottom, 0.0f) + translation;
+			bottomLeft = new Vector3(left + bottomOffset, bottom, 0.0f) + translation;
+			topLeft = new Vector3(left + topOffset, top, 0.0f) + translation;
+			topRight = new Vector3(right + topOffset, top, 0.0f) + translation;
+			bottomRight = new Vector3(right + bottomOffset, bottom, 0.0f) + translation;
 		}
 		else
 		{
-			bottomLeft = geometryMatrix.MultiplyPoint3x4(new Vector3(left, bottom, 0.0f));
-			topLeft = geometryMatrix.MultiplyPoint3x4(new Vector3(left, top, 0.0f));
-			topRight = geometryMatrix.MultiplyPoint3x4(new Vector3(right, top, 0.0f));
-			bottomRight = geometryMatrix.MultiplyPoint3x4(new Vector3(right, bottom, 0.0f));
+			bottomLeft = geometryMatrix.MultiplyPoint3x4(new Vector3(left + bottomOffset, bottom, 0.0f));
+			topLeft = geometryMatrix.MultiplyPoint3x4(new Vector3(left + topOffset, top, 0.0f));
+			topRight = geometryMatrix.MultiplyPoint3x4(new Vector3(right + topOffset, top, 0.0f));
+			bottomRight = geometryMatrix.MultiplyPoint3x4(new Vector3(right + bottomOffset, bottom, 0.0f));
 		}
 		Vector4 bottomLeftUV0 = new(uvLeft, uvBottom, 0.0f, sdfScale);
 		Vector4 topLeftUV0 = new(uvLeft, uvTop, 0.0f, sdfScale);
@@ -2649,12 +2742,12 @@ public class FastText : FastUIRenderElement
 		Vector2 bottomRightUV2 = new(1.0f, 0.0f);
 		if (mHasRichColor)
 		{
-			builder.AddTMPQuad(bottomLeft, topLeft, topRight, bottomRight, bottomLeftUV0, topLeftUV0, topRightUV0, bottomRightUV0,
+			builder.AddTextQuad(bottomLeft, topLeft, topRight, bottomRight, bottomLeftUV0, topLeftUV0, topRightUV0, bottomRightUV0,
 				bottomLeftUV2, topLeftUV2, topRightUV2, bottomRightUV2, richColor);
 		}
 		else
 		{
-			builder.AddTMPQuad(bottomLeft, topLeft, topRight, bottomRight, bottomLeftUV0, topLeftUV0, topRightUV0, bottomRightUV0,
+			builder.AddTextQuad(bottomLeft, topLeft, topRight, bottomRight, bottomLeftUV0, topLeftUV0, topRightUV0, bottomRightUV0,
 				bottomLeftUV2, topLeftUV2, topRightUV2, bottomRightUV2);
 		}
 	}
@@ -2814,7 +2907,7 @@ public class FastText : FastUIRenderElement
 		result = 0;
 		return false;
 	}
-	private bool tryGetAtlasTexture(TMP_FontAsset font, int atlasIndex, out Texture texture)
+	private bool tryGetAtlasTexture(FontAsset font, int atlasIndex, out Texture texture)
 	{
 		texture = null;
 		if (font == null || atlasIndex < 0)
@@ -2832,13 +2925,61 @@ public class FastText : FastUIRenderElement
 		}
 		return texture != null;
 	}
-	private Material getRunBaseMaterial(TMP_FontAsset font)
+	private Material getRunBaseMaterial(FontAsset font)
 	{
 		if (font == null)
 		{
 			return null;
 		}
-		return font == mFont ? mMaterial : font.material;
+		if (font == mFont)
+		{
+			return mMaterial;
+		}
+		Material fontMaterial = font.material;
+		if (mWritableStyleMaterial == null || fontMaterial == null || fontMaterial.shader != mWritableStyleMaterial.shader)
+		{
+			return fontMaterial;
+		}
+		mFallbackStyleMaterials ??= new();
+		if (!mFallbackStyleMaterials.TryGetValue(font, out Material material))
+		{
+			material = new Material(mWritableStyleMaterial) { hideFlags = HideFlags.HideAndDontSave };
+			syncStyleAtlas(material, font);
+			mFallbackStyleMaterials.Add(font, material);
+		}
+		return material;
+	}
+	private void syncFallbackStyleMaterial(FontAsset font, Material material)
+	{
+		material.CopyPropertiesFromMaterial(mWritableStyleMaterial);
+		syncStyleAtlas(material, font);
+	}
+	private static void syncStyleAtlas(Material material, FontAsset font)
+	{
+		Material fontMaterial = font.material;
+		material.mainTexture = font.atlasTexture;
+		if (fontMaterial != null && material.HasProperty("_GradientScale") && fontMaterial.HasProperty("_GradientScale"))
+		{
+			material.SetFloat("_GradientScale", fontMaterial.GetFloat("_GradientScale"));
+			material.SetFloat("_WeightNormal", fontMaterial.GetFloat("_WeightNormal"));
+			material.SetFloat("_WeightBold", fontMaterial.GetFloat("_WeightBold"));
+			material.SetFloat("_ScaleRatioA", fontMaterial.GetFloat("_ScaleRatioA"));
+			material.SetFloat("_ScaleRatioC", fontMaterial.GetFloat("_ScaleRatioC"));
+		}
+	}
+	private void destroyStyleMaterials()
+	{
+		destroyObject(mWritableStyleMaterial);
+		mWritableStyleMaterial = null;
+		mStyleMaterialDirty = false;
+		if (mFallbackStyleMaterials != null)
+		{
+			foreach (Material material in mFallbackStyleMaterials.Values)
+			{
+				destroyObject(material);
+			}
+			mFallbackStyleMaterials.Clear();
+		}
 	}
 	private bool shouldUseAtlasRunElements()
 	{
@@ -2903,7 +3044,7 @@ public class FastText : FastUIRenderElement
 			{
 				continue;
 			}
-			TMP_Character character = mAsciiCharacterCache[value];
+			Character character = mAsciiCharacterCache[value];
 			if (character == null || character.glyph == null || character.glyph.atlasIndex != 0)
 			{
 				return false;
@@ -3131,6 +3272,6 @@ public class FastText : FastUIRenderElement
 	}
 	private void refreshMaterialPadding()
 	{
-		mMaterialPadding = mMaterial != null ? Mathf.Max(ShaderUtilities.GetPadding(mMaterial, false, false), 0.0f) : 0.0f;
+		mMaterialPadding = mMaterial != null ? Mathf.Max(FastUITextMaterialUtility.getPadding(mMaterial, false, mBold), 0.0f) : 0.0f;
 	}
 }

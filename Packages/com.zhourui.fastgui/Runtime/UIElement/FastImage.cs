@@ -24,6 +24,7 @@ public class FastImage : FastUIRenderElement
 {
 	[SerializeField] protected Sprite mSprite;
 	protected Texture mCachedSpriteTexture;
+	protected Vector4 mSpritePadding;
 	[SerializeField] protected FastUIImageType mType = FastUIImageType.Simple;
 	[SerializeField] protected bool mFillCenter = true;
 	[SerializeField] protected FastUIImageFillMethod mFillMethod = FastUIImageFillMethod.Horizontal;
@@ -166,11 +167,19 @@ public class FastImage : FastUIRenderElement
 				}
 			}
 		}
-		// 普通Simple图片切换Sprite时，Rect和顶点拓扑都不变，只需要更新UV。
+		Vector4 padding = FastUIImageUtility.getNormalizedPadding(sprite);
+		bool paddingChanged = mSpritePadding != padding;
+		mSpritePadding = padding;
+		if (paddingChanged && mInitialized)
+		{
+			refreshLocalGeometryCache();
+		}
 		if (mCanvas != null)
 		{
 			bool simple = mType == FastUIImageType.Simple;
-			mCanvas.markOwnedElementDirty(this, simple ? FastUIDirtyFlags.UV0Only : FastUIDirtyFlags.Geometry, simple);
+			FastUIDirtyFlags dirty = simple ? FastUIDirtyFlags.UV0Only : FastUIDirtyFlags.Geometry;
+			if (simple && paddingChanged) { dirty |= FastUIDirtyFlags.Transform; }
+			mCanvas.markOwnedElementDirty(this, dirty, simple && !paddingChanged);
 		}
 	}
 	public void setType(FastUIImageType type)
@@ -296,10 +305,10 @@ public class FastImage : FastUIRenderElement
 				FastUIImageUtility.buildTiled(builder, rect, mSprite, mFillCenter, mPixelsPerUnitMultiplier);
 				break;
 			case FastUIImageType.Filled:
-				FastUIImageUtility.buildFilled(builder, rect, mSprite, mFillMethod, mFillAmount, mFillClockwise, mFillOrigin);
+				FastUIImageUtility.buildFilled(builder, getLocalDrawingRect(rect), mSprite, mFillMethod, mFillAmount, mFillClockwise, mFillOrigin);
 				break;
 			default:
-				FastUIImageUtility.buildSimple(builder, rect, mSprite);
+				FastUIImageUtility.buildSimple(builder, getLocalDrawingRect(rect), mSprite);
 				break;
 		}
 		Vector3[] positions = builder.getPositions();
@@ -320,8 +329,13 @@ public class FastImage : FastUIRenderElement
 			}
 		}
 	}
+	protected override Rect getLocalDrawingRect(Rect rect)
+	{
+		return FastUIImageUtility.applyPadding(rect, mSpritePadding);
+	}
 	protected override void Awake()
 	{
+		mSpritePadding = FastUIImageUtility.getNormalizedPadding(mSprite);
 		mCachedSpriteTexture = mSprite != null ? mSprite.texture : null;
 		base.Awake();
 	}
@@ -340,6 +354,9 @@ public class FastImage : FastUIRenderElement
 
 		Texture texture = mSprite != null ? mSprite.texture : null;
 		mCachedSpriteTexture = texture;
+		mSpritePadding = FastUIImageUtility.getNormalizedPadding(mSprite);
+		ensureInit();
+		refreshLocalGeometryCache();
 
 		// Reimport can change both the texture object and Sprite UV / Border data.
 		// Force the normal FastGUI paths to rebuild batch binding and geometry.
@@ -356,6 +373,7 @@ public class FastImage : FastUIRenderElement
 		mFillAmount = Mathf.Clamp01(mFillAmount);
 		mPixelsPerUnitMultiplier = Mathf.Max(mPixelsPerUnitMultiplier, 0.01f);
 		mFillOrigin = FastUIImageUtility.clampFillOrigin(mFillMethod, mFillOrigin);
+		mSpritePadding = FastUIImageUtility.getNormalizedPadding(mSprite);
 		Texture texture = mSprite != null ? mSprite.texture : null;
 		if (texture != mCachedSpriteTexture)
 		{

@@ -1,29 +1,29 @@
 using System;
 using System.Collections.Generic;
-using TMPro;
+using UnityEngine.TextCore.Text;
 using UnityEngine;
 
 // FastGUI模板克隆只读取模板派生数据，绝不缓存/复用克隆出来的节点。
 // 用户层只需要传入template/parent/count；Baked模板解析、CloneData、容量预留和快速注册都由FastGUI内部处理。
 public readonly struct FastUITextCloneFontData
 {
-	public readonly TMP_FontAsset mFont;
+	public readonly FontAsset mFont;
 	public readonly Material mSourceMaterial;
 	public readonly Material mEffectiveMaterial;
 	public readonly Texture mRenderTexture;
 	public readonly Material mLastFontMaterial;
 	public readonly bool mMaterialOverride;
 	public readonly float mMaterialPadding;
-	public readonly TMP_Character[] mAsciiCharacterCache;
+	public readonly Character[] mAsciiCharacterCache;
 	public readonly ulong mPrimaryAtlasAsciiMaskLow;
 	public readonly ulong mPrimaryAtlasAsciiMaskHigh;
-	public FastUITextCloneFontData(TMP_FontAsset font, Material sourceMaterial, Material effectiveMaterial, Texture renderTexture,
-		Material lastFontMaterial, bool materialOverride, float materialPadding, TMP_Character[] asciiCharacterCache)
+	public FastUITextCloneFontData(FontAsset font, Material sourceMaterial, Material effectiveMaterial, Texture renderTexture,
+		Material lastFontMaterial, bool materialOverride, float materialPadding, Character[] asciiCharacterCache)
 		: this(font, sourceMaterial, effectiveMaterial, renderTexture, lastFontMaterial, materialOverride, materialPadding, asciiCharacterCache, 0UL, 0UL)
 	{
 	}
-	public FastUITextCloneFontData(TMP_FontAsset font, Material sourceMaterial, Material effectiveMaterial, Texture renderTexture,
-		Material lastFontMaterial, bool materialOverride, float materialPadding, TMP_Character[] asciiCharacterCache,
+	public FastUITextCloneFontData(FontAsset font, Material sourceMaterial, Material effectiveMaterial, Texture renderTexture,
+		Material lastFontMaterial, bool materialOverride, float materialPadding, Character[] asciiCharacterCache,
 		ulong primaryAtlasAsciiMaskLow, ulong primaryAtlasAsciiMaskHigh)
 	{
 		mFont = font;
@@ -56,7 +56,7 @@ public static class FastUICloneUtility
 			mTextFontData = textFontData ?? Array.Empty<FastUITextCloneFontData>();
 			mRegistrationFastPathSupported = registrationFastPathSupported;
 		}
-		public bool tryGetTextFontData(TMP_FontAsset font, Material sourceMaterial, out FastUITextCloneFontData data)
+		public bool tryGetTextFontData(FontAsset font, Material sourceMaterial, out FastUITextCloneFontData data)
 		{
 			for (int i = 0; i < mTextFontData.Length; ++i)
 			{

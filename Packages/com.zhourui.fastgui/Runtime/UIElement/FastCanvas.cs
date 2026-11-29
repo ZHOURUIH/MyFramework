@@ -1,4 +1,4 @@
-﻿using EasyECS;
+using EasyECS;
 using System;
 using System.Collections.Generic;
 using Unity.Profiling;
@@ -66,6 +66,7 @@ public class FastCanvas : MonoBehaviour
 	protected const int DELTA_TRANSFORM_MATRIX = 1;
 	// 可序列化的运行参数。这里的阈值只决定路径选择，不改变FastUI的数据结构语义。
 	[SerializeField] protected Material mDefaultMaterial;
+	[SerializeField] protected FastUIVertexUploadBackend mVertexUploadBackend;
 	[SerializeField] protected string mSortingLayerName = "Default";
 	[SerializeField] protected int mSortingOrder;
 	[SerializeField] protected int mVisibilityIndexThreshold = 16;
@@ -159,9 +160,9 @@ public class FastCanvas : MonoBehaviour
 	protected int mActiveRenderElementCount;
 	protected int mLiveRenderElementCount;
 	protected int mTombstoneCount;
-	protected int mTMPVertexLayoutElementCount;
+	protected int mTextVertexLayoutElementCount;
 	// CloneData批量克隆期间仍然逐元素立即注册，保证Awake/OnEnable之后VertexSlot立刻有效；
-	// 但容量只预留一次、TMP布局只按真实Text计数、Structure Dirty只在整批结束时提交一次。
+	// 但容量只预留一次、Text布局只按真实Text计数、Structure Dirty只在整批结束时提交一次。
 	protected int mCloneRegistrationBatchDepth;
 	protected bool mCloneRegistrationStructureDirty;
 	// CloneUtility只有在“批次开始前结构已稳定 + 新节点追加在Canvas DFS尾部 + 首个Clone验证注册顺序等于真实Hierarchy顺序”时，
@@ -322,6 +323,11 @@ public class FastCanvas : MonoBehaviour
 #endif
 	// 每帧只做流程编排：消费Dirty -> 同步Buffer容量 -> Visibility -> DrawStructure -> 上传/统计收尾。
 	// 子系统内部不反向驱动Canvas，避免职责之间形成隐式循环。
+	private HashSet<FastText> mPendingTextStyles;
+	internal void queueTextStyle(FastText text)
+	{
+		(mPendingTextStyles ??= new()).Add(text);
+	}
 	private void LateUpdate()
 	{
 		runFrameUpdate();
@@ -362,6 +368,17 @@ public class FastCanvas : MonoBehaviour
 				stats.mCPUTimeMS = (System.Diagnostics.Stopwatch.GetTimestamp() - startTick) * TICK_TO_MS;
 				mLastFrameStats = stats;
 				return;
+			}
+			if (mPendingTextStyles != null && mPendingTextStyles.Count > 0)
+			{
+				foreach (FastText text in mPendingTextStyles)
+				{
+					if (text != null && text.getCanvas() == this)
+					{
+						text.flushStyleMaterial();
+					}
+				}
+				mPendingTextStyles.Clear();
 			}
 			flushDeferredStructure();
 			syncHierarchyResume();
@@ -695,7 +712,7 @@ public class FastCanvas : MonoBehaviour
 	}
 	public int getTextElementCount()
 	{
-		return mTMPVertexLayoutElementCount;
+		return mTextVertexLayoutElementCount;
 	}
 	public int getRenderOrderSlotCount()
 	{
@@ -752,20 +769,20 @@ public class FastCanvas : MonoBehaviour
 		ensureInit();
 		return mMeshRenderer.getLimitedClipSavedIndexCount();
 	}
-	// 强制恢复Canvas中所有TMP文字的最终GPU输入状态。
+	// 强制恢复Canvas中所有Text文字的最终GPU输入状态。
 	// 该接口只用于低频结构切换后的状态恢复，不进入正常帧热点。
-	public void forceTMPTextRenderRefresh()
+	public void forceTextTextRenderRefresh()
 	{
 		ensureInit();
-		if (mTMPVertexLayoutElementCount > 0)
+		if (mTextVertexLayoutElementCount > 0)
 		{
-			mMeshRenderer.setTMPVertexLayoutEnabled(true);
+			mMeshRenderer.setTextVertexLayoutEnabled(true);
 		}
 		mMeshRenderer.forceBatchTextureRebind();
 		for (int i = 0; i < mRenderRegistry.Count; ++i)
 		{
 			FastUIRenderElement element = mRenderRegistry[i];
-			if (element == null || !mRenderRegistry.requiresTMPVertexLayout(element))
+			if (element == null || !mRenderRegistry.requiresTextVertexLayout(element))
 			{
 				continue;
 			}
@@ -1066,7 +1083,7 @@ public class FastCanvas : MonoBehaviour
 				mLiveRenderElementCount = 0;
 				mActiveRenderElementCount = 0;
 				mTombstoneCount = 0;
-				mTMPVertexLayoutElementCount = 0;
+				mTextVertexLayoutElementCount = 0;
 				mFullDrawStructureDirty = true;
 				mIndexCapacityDirty = true;
 			}
@@ -1678,7 +1695,7 @@ public class FastCanvas : MonoBehaviour
 			mDirtyVertexSlots.EnsureCapacity(Mathf.Max(mDirtyVertexSlots.Count, targetRenderCapacity));
 			mMeshRenderer.prewarmInitialVertexSlotStorage(targetRenderCapacity);
 		}
-		int minimumTextCapacity = saturatedAdd(mTMPVertexLayoutElementCount, Mathf.Max(additionalTextCount, 0));
+		int minimumTextCapacity = saturatedAdd(mTextVertexLayoutElementCount, Mathf.Max(additionalTextCount, 0));
 		int targetTextCapacity = textCapacity < 0 ? -1 : Mathf.Max(textCapacity > 0 ? textCapacity : minimumTextCapacity, minimumTextCapacity);
 		if (targetTextCapacity >= 0 && targetTextCapacity > 0)
 		{
@@ -1757,19 +1774,19 @@ public class FastCanvas : MonoBehaviour
 			register(element);
 			return;
 		}
-		bool requiresTMPLayout = element is FastText;
-		if (requiresTMPLayout && mTMPVertexLayoutElementCount == 0)
+		bool requiresTextLayout = element is FastText;
+		if (requiresTextLayout && mTextVertexLayoutElementCount == 0)
 		{
-			mMeshRenderer.setTMPVertexLayoutEnabled(true);
+			mMeshRenderer.setTextVertexLayoutEnabled(true);
 		}
 		int slot = mMeshRenderer.allocateVertexSlot();
 		if (slot < 0)
 		{
 			return;
 		}
-		if (requiresTMPLayout)
+		if (requiresTextLayout)
 		{
-			++mTMPVertexLayoutElementCount;
+			++mTextVertexLayoutElementCount;
 		}
 		element.setVertexSlot(slot);
 		ensureVertexSlotRuntimeCapacity(slot + 1);
@@ -1882,11 +1899,11 @@ public class FastCanvas : MonoBehaviour
 		mRenderRegistry.ensureCapacity(saturatedAdd(mRenderRegistry.Count, validCount));
 		if (textCount > 0)
 		{
-			if (mTMPVertexLayoutElementCount == 0)
+			if (mTextVertexLayoutElementCount == 0)
 			{
-				mMeshRenderer.setTMPVertexLayoutEnabled(true);
+				mMeshRenderer.setTextVertexLayoutEnabled(true);
 			}
-			mTMPVertexLayoutElementCount += textCount;
+			mTextVertexLayoutElementCount += textCount;
 		}
 		var slotDirtyStateColumn = mVertexSlotRuntimeECS.getDirtyStateColumn();
 		var slotPendingDeltaColumn = mVertexSlotRuntimeECS.getPendingLocalPositionDeltaColumn();
@@ -1975,10 +1992,10 @@ public class FastCanvas : MonoBehaviour
 			return;
 		}
 
-		bool requiresTMPLayout = mRenderRegistry.requiresTMPVertexLayout(element);
-		if (requiresTMPLayout)
+		bool requiresTextLayout = mRenderRegistry.requiresTextVertexLayout(element);
+		if (requiresTextLayout)
 		{
-			mMeshRenderer.setTMPVertexLayoutEnabled(true);
+			mMeshRenderer.setTextVertexLayoutEnabled(true);
 		}
 
 		int slot = mMeshRenderer.allocateVertexSlot();
@@ -1993,9 +2010,9 @@ public class FastCanvas : MonoBehaviour
 			return;
 		}
 
-		if (requiresTMPLayout)
+		if (requiresTextLayout)
 		{
-			++mTMPVertexLayoutElementCount;
+			++mTextVertexLayoutElementCount;
 		}
 
 		element.setVertexSlot(slot);
@@ -2081,12 +2098,12 @@ public class FastCanvas : MonoBehaviour
 			}
 		}
 		mMeshRenderer.releaseVertexSlot(slot);
-		if (mRenderRegistry.requiresTMPVertexLayout(element))
+		if (mRenderRegistry.requiresTextVertexLayout(element))
 		{
-			mTMPVertexLayoutElementCount = Mathf.Max(0, mTMPVertexLayoutElementCount - 1);
-			if (mTMPVertexLayoutElementCount == 0)
+			mTextVertexLayoutElementCount = Mathf.Max(0, mTextVertexLayoutElementCount - 1);
+			if (mTextVertexLayoutElementCount == 0)
 			{
-				mMeshRenderer.setTMPVertexLayoutEnabled(false);
+				mMeshRenderer.setTextVertexLayoutEnabled(false);
 			}
 		}
 		element.setVertexSlot(-1);
@@ -2709,6 +2726,15 @@ public class FastCanvas : MonoBehaviour
 		{
 			return;
 		}
+		if (root.TryGetComponent(out FastUIRenderElement element) && element.getCanvas() == this)
+		{
+			element.refreshTransformCacheFromExternalChange();
+		}
+		if (shouldSkipDerivedMutationForDeferredStructure())
+		{
+			mDeferredStructureTransformAllDirty = true;
+			return;
+		}
 		// 无old/new Matrix的泛化入口无法证明只是Position变化，保守失效一次SDF Scale缓存。
 		invalidateTextSDFScaleCacheVersion();
 		if (!tryGetTransformRange(root, out int renderStart, out int renderCount) || renderCount <= 0)
@@ -2867,7 +2893,7 @@ public class FastCanvas : MonoBehaviour
 		{
 			return;
 		}
-		mMeshRenderer.rebuildSimpleTMPTextBatch(mSimpleTextBatchWorkECS, mPersistentTextGlyphECS, mSimpleTextBatchWorkECS.Count, false, out _, out _);
+		mMeshRenderer.rebuildSimpleTextTextBatch(mSimpleTextBatchWorkECS, mPersistentTextGlyphECS, mSimpleTextBatchWorkECS.Count, false, out _, out _);
 	}
 	// Initial SimpleQuad Batch：Candidate在注册/语义变化时预计算到稳定VertexSlot ECS。
 	// Partition只读取DirtyState+Candidate两列；GeometryRange合法性由最终Batch分配统一验证，失败仍完整回退原mDirtyVertexSlots。
@@ -2934,9 +2960,9 @@ public class FastCanvas : MonoBehaviour
 		var positionColumn = mMeshRenderer.getPositionECS().getPositionColumn();
 		var colorColumn = mMeshRenderer.getColorECS().getColorColumn();
 		var uvColumn = mMeshRenderer.getUVECS().getUVColumn();
-		bool tmpLayout = mMeshRenderer.isTMPVertexLayoutEnabled();
-		var tmpUV0Column = tmpLayout ? mMeshRenderer.getTMPUV0ECS().getUVColumn() : default;
-		var tmpUV2Column = tmpLayout ? mMeshRenderer.getTMPUV2ECS().getUVColumn() : default;
+		bool tmpLayout = mMeshRenderer.isTextVertexLayoutEnabled();
+		var tmpUV0Column = tmpLayout ? mMeshRenderer.getTextUV0ECS().getUVColumn() : default;
+		var tmpUV2Column = tmpLayout ? mMeshRenderer.getTextUV2ECS().getUVColumn() : default;
 		bool needPartialIndexDirty = !mFullDrawStructureDirty;
 		for (int i = 0; i < quadCount; ++i)
 		{
@@ -2965,7 +2991,7 @@ public class FastCanvas : MonoBehaviour
 			uvColumn[target + 1] = new Vector2(left, top);
 			uvColumn[target + 2] = new Vector2(right, top);
 			uvColumn[target + 3] = new Vector2(right, bottom);
-			// TMP布局下Image/RawImage的TMPUV0就是同一份UV Rect，直接在主循环写入，避免再次遍历全部Initial Quad。
+			// Text布局下Image/RawImage的TextUV0就是同一份UV Rect，直接在主循环写入，避免再次遍历全部Initial Quad。
 			if (tmpLayout)
 			{
 				tmpUV0Column[target + 0] = new Vector4(left, bottom, 0.0f, 1.0f);
@@ -3999,13 +4025,7 @@ public class FastCanvas : MonoBehaviour
 	private void applyMatrixDelta(int renderStart, int renderCount, Matrix4x4 oldLocalToWorld, Matrix4x4 newLocalToWorld)
 	{
 		invalidateTextSDFScaleCacheIfNeeded(oldLocalToWorld, newLocalToWorld);
-		if (Mathf.Abs(oldLocalToWorld.determinant) <= 0.0000001f)
-		{
-			markRenderRangeDirty(renderStart, renderCount, FastUIDirtyFlags.Transform);
-			return;
-		}
-		invalidateGeometryMatrixCacheVersion();
-		mClipSystem?.markGeometryRangeDirty(renderStart, renderCount);
+		markRenderRangeDirty(renderStart, renderCount, FastUIDirtyFlags.Transform);
 	}
 	private static Vector3 convertLocalPositionDeltaToCanvas(Transform root, Vector3 localDelta, Transform canvasTransform)
 	{
@@ -4420,7 +4440,7 @@ public class FastCanvas : MonoBehaviour
 		}
 		mRenderRegistry.Clear();
 		disposeECSCollections();
-		mTMPVertexLayoutElementCount = 0;
+		mTextVertexLayoutElementCount = 0;
 		disposeLeafPositionDeltaECS();
 		mPendingLeafPositionDeltaCount = 0;
 		if (mMeshRenderer != null)
@@ -4485,7 +4505,7 @@ public class FastCanvas : MonoBehaviour
 		mLiveRenderElementCount = 0;
 		mActiveRenderElementCount = 0;
 		mTombstoneCount = 0;
-		mTMPVertexLayoutElementCount = 0;
+		mTextVertexLayoutElementCount = 0;
 		mPendingLeafPositionDeltaCount = 0;
 		mMeshRenderer = null;
 		mRenderRoot = null;
@@ -4549,7 +4569,7 @@ public class FastCanvas : MonoBehaviour
 					mLiveRenderElementCount = 0;
 					mActiveRenderElementCount = 0;
 					mTombstoneCount = 0;
-					mTMPVertexLayoutElementCount = 0;
+					mTextVertexLayoutElementCount = 0;
 					mPendingLeafPositionDeltaCount = 0;
 					mRenderRoot = null;
 					mMeshRenderer = null;
@@ -4578,6 +4598,7 @@ public class FastCanvas : MonoBehaviour
 		mRenderRoot.localScale = Vector3.one;
 		mMeshRenderer = rootObject.AddComponent<FastUIMeshRenderer>();
 		mMeshRenderer.init(this);
+		mMeshRenderer.setVertexUploadBackend(mVertexUploadBackend);
 		mMeshRenderer.setRenderVisible(mRenderVisible && isActiveAndEnabled);
 		if (mDefaultMaterial == null)
 		{

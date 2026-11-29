@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
@@ -80,6 +80,10 @@ public static class FastSOAEditorAdvisor
 	private static void runScheduledScan()
 	{
 		mScanScheduled = false;
+		if (EditorApplication.isPlayingOrWillChangePlaymode)
+		{
+			return;
+		}
 		scanNow();
 	}
 	private static int scanNow()

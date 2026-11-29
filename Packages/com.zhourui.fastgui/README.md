@@ -1,4 +1,4 @@
-# FastGUI 2.0.0
+# FastGUI 2.0.2
 
 FastGUI 是一个面向 Unity 游戏 UI 与大规模 2D Sprite 场景的高性能渲染框架。
 
@@ -39,7 +39,7 @@ FastGUI 的目标很直接：
 
 > **尽量保留 Unity 原有的开发体验，同时显著降低大型动态 UI 和大规模 2D Sprite 场景的 CPU 渲染成本。**
 
-当前正式版本：**2.0.0**
+当前包版本为 **2.0.2**。
 
 UPM 包名：
 
@@ -53,7 +53,7 @@ com.zhourui.fastgui
 FastGUI 依赖：
 
 - Unity Burst
-- TextMesh Pro
+- Unity TextCore
 - EasyECS Runtime
 
 新项目需要先安装 EasyECS，再安装 FastGUI。
@@ -179,7 +179,7 @@ text.setFontSize(28.0f);
 text.setColor(Color.white);
 ```
 
-FastText 使用 TMP Font Asset / SDF 材质，支持常见文本布局、对齐、换行、颜色和多 Atlas / Fallback 场景。
+FastText 使用 Text Font Asset / SDF 材质，支持常见文本布局、对齐、换行、颜色和多 Atlas / Fallback 场景。
 
 ### 2.5 显隐
 
@@ -246,7 +246,7 @@ Sprite UI 组件，支持：
 
 ### 3.4 FastText
 
-TMP Font Asset 驱动的文本组件，针对大量文本更新和重复文本布局进行了集中批处理。
+Text Font Asset 驱动的文本组件，针对大量文本更新和重复文本布局进行了集中批处理。
 
 ### 3.5 FastRectMask2D
 
@@ -279,6 +279,24 @@ TMP Font Asset 驱动的文本组件，针对大量文本更新和重复文本�
 - 2D 特效
 - 大量动态 Sprite
 - 高频移动、动画和 SortingOrder 变化
+
+在场景中添加一个 `FastSpriteRenderSystem`。以下组件都可以从 **Add Component → FastGUI → Sprites** 添加。
+
+- **Fast Sprite Mask** 使用 Sprite 自身的网格、图集 UV 和透明度生成遮罩。目标精灵选择 **Visible Inside Mask** 或 **Visible Outside Mask** 并使用相同的 **Mask Channel**。同一 Sprite 的遮罩共享网格，同一通道共享材质。支持 GPU 实例化的平台会合批，透明度阈值仍可逐个设置。
+- **Fast Sprite Animator** 把 Sprite 按顺序拖入 **Frames**，设置每秒帧数。支持循环、单次和往返，可选择忽略 `Time.timeScale`。代码可调用 `play()`、`pause()`、`resume()`、`stop()` 和 `setFrame(index)`。播放列表在每帧共用时钟采样，帧号改变时同步换图。
+- **Fast Sprite Collider 2D** 会更新同一物体上的 `PolygonCollider2D` 或 `CustomCollider2D`。普通模式下添加组件时会按需创建 `PolygonCollider2D`。触发器开关、材质和偏移可在 Unity 碰撞体上设置。`follower.collider` 可取得该组件，继续使用 `Rigidbody2D`、`Physics2D.Raycast` 和 `OnTriggerEnter2D(Collider2D)`。两种模式都支持 `offset`、`bounds`、`OverlapPoint`、`ClosestPoint` 和 `GetShapes`。Simple 的 **Physics Shape** 跟随导入轮廓，**Bounds**、九宫格和平铺使用矩形。换图、翻转和调整大小会在当前帧更新，空 Sprite 会清空形状。
+
+使用 Unity Animator 时，可在 Animation 窗口给 `FastSpriteRenderer` 的 Sprite 和 Color 录制关键帧。换图会同步刷新渲染和已挂载的碰撞组件。
+
+Unity 6.3 及以上可在父节点添加 `FastSpriteTriggerWorld2D`。挂有 `FastSpriteCollider2D` 的子物体会自动复用同物体上已启用的触发 `Collider2D`，优先选择 `PolygonCollider2D`，其次是 `CustomCollider2D`。高速世界使用原组件的偏移和引用，并在高速模式结束时恢复它的启用状态。实体碰撞体和原本关闭的触发器保留原生行为。多个触发器需要指定其中一个时，可用 **Trigger Message Collider** 覆盖自动选择。没有原生组件时，高速世界创建运动学触发体。同一 Sprite、缩放和翻转共享凸形状。
+
+同一个 `PhysicsWorld` 中的真实接触会调用双方已有的 `OnTriggerEnter2D(Collider2D)` 和 `OnTriggerExit2D(Collider2D)`。无原生组件的 FastSprite 会在第一次需要传递参数时创建同物体上的禁用 `PolygonCollider2D`。参数可读取物体、标签、组件及挂载的刚体。轮廓查询使用 `FastSpriteCollider2D` 或高速世界。直接创建的低层形状可设 `triggerEvents` 并将真实 `Collider2D` 设为形状或刚体的 `callbackTarget`。没有对应组件的低层物体可通过 `triggerEnter2D` 和 `triggerExit2D` 接收 `PhysicsBody`。
+
+默认在 `FixedUpdate` 步进，也可关闭 `simulateInFixedUpdate` 后调用 `Simulate(seconds)`。`SyncTransforms()` 可在步进前同步移动的物体。运行时用 `Sprite.OverridePhysicsShape` 改写资源后，调用 `refresh()` 刷新缓存和当前触发体。
+
+在 Unity 6.3 的 Package Manager 导入 **Sprite Component Comparison** 样例，可在固定 **1280×960** 下对比精灵动画、遮罩和碰撞更新。 [样例说明](Samples~/SpriteComponentComparison/README.md)
+
+遮罩需要带模板缓冲的渲染目标。离屏相机可使用 24 位深度并逐帧清除深度和模板。八个通道依次使用模板位 128、64、32、16、8、4、2、1，与其他模板特效共用相机时应分配独立的位。默认精灵材质可直接使用。自定义着色器可参考 `FastSpriteMasked.shader` 实现 `_FastSpriteMaskBit` 和 `_FastSpriteMaskComp`。运行时直接修改共享材质参数后，可调用 `system.refreshMaterial(material)` 同步遮罩材质和 GPU 绘制材质。
 
 ---
 
@@ -372,7 +390,7 @@ FastText 对：
 - 重复布局
 - Primary Atlas
 
-等常见场景减少重复 TMP 计算。
+等常见场景减少重复 Text 计算。
 
 ### 4.7 Direct GPU Buffer / 局部上传
 
@@ -932,8 +950,8 @@ Publication Benchmark 不只测试性能，同时检查输出正确性。
 | Nested SOA | ✓ |
 | Invalid SOA Fallback | ✓ |
 | UInt16 → UInt32 | ✓ |
-| TMP Layout | ✓ |
-| TMP Vertex | ✓ |
+| Text Layout | ✓ |
+| Text Vertex | ✓ |
 | Font Source | ✓ |
 
 最终 Runtime：
@@ -941,8 +959,8 @@ Publication Benchmark 不只测试性能，同时检查输出正确性。
 ```text
 CompactMode = True
 Indices     = 277650
-TMPLayout   = True
-TMPVertex   = True
+TextLayout   = True
+TextVertex   = True
 FontSource  = True
 Valid       = True
 ```
@@ -1287,7 +1305,7 @@ FastGUI 部分 Case 的 DrawCall 和 submitted geometry 高于 UGUI，这是稳�
 
 - 数字和短文本是 FastText 的典型优势场景。
 - 长文本换行成本仍明显高于简单文本，应避免每帧重排大段 RichText。
-- TMP Font Asset 的字符覆盖、Atlas 大小与 Fallback 配置仍然遵循 TMP 自身规则。
+- Text Font Asset 的字符覆盖、Atlas 大小与 Fallback 配置仍然遵循 Text 自身规则。
 
 ### 6.4 Visibility
 
@@ -1357,7 +1375,7 @@ Upload
 6. 对象池属于业务层，不由 FastGUI Runtime 管理。
 7. 如果业务依赖完整 GameObject 生命周期，请使用 `SetActive`，不要用轻量 Visibility 替代生命周期语义。
 8. 使用 `FastSOARenderGroup` 时，应保证重复结构的 RenderOrder 关系可稳定表达；无法安全转换时 FastGUI 会回退普通顺序。
-9. TMP Font Asset / Atlas / Fallback 仍需遵循 TMP 自身资源规则。
+9. Text Font Asset / Atlas / Fallback 仍需遵循 Text 自身资源规则。
 10. 长文本 Wrap / RichText 仍比短文本昂贵。
 11. FastSpriteRenderer 的 GPU Driven 路径依赖目标平台图形能力；不支持时会使用 fallback。
 12. FastSpriteRenderer 的最终性能仍应在目标设备、目标 Sprite 数量、材质数量与实际 Overdraw 下验证。
@@ -1366,7 +1384,7 @@ Upload
 
 ## 9. 版本说明
 
-FastGUI **2.0.0** 是当前正式版本。
+当前包版本为 FastGUI **2.0.2**。
 
 2.0.0 的重点：
 

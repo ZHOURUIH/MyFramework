@@ -27,7 +27,7 @@ public class FastTextAtlasRun : FastUIRenderElement
 		Material source = mMaterial != null ? mMaterial : defaultMaterial;
 		return FastUITextRenderMaterialCache.get(source, getRenderTexture());
 	}
-	public override bool requiresTMPVertexLayout()
+	public override bool requiresTextVertexLayout()
 	{
 		return true;
 	}

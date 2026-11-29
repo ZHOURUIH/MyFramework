@@ -298,14 +298,17 @@ internal static class FastSpriteGeometryUtility
 		{
 			return new Bounds(Vector3.zero, Vector3.zero);
 		}
-		if (renderer.getDrawMode() == SpriteDrawMode.Simple)
+		Bounds bounds = renderer.getSprite().bounds;
+		if (renderer.getDrawMode() != SpriteDrawMode.Simple)
 		{
-			return renderer.getSprite().bounds;
+			Rect rect = getLocalRect(renderer, renderer.getSprite());
+			bounds = new Bounds(rect.center, rect.size);
 		}
-		Rect rect = getLocalRect(renderer, renderer.getSprite());
-		return new Bounds(
-			new Vector3(rect.center.x, rect.center.y, 0.0f),
-			new Vector3(rect.width, rect.height, 0.0f));
+		Vector3 center = bounds.center;
+		if (renderer.getFlipX()) { center.x = -center.x; }
+		if (renderer.getFlipY()) { center.y = -center.y; }
+		bounds.center = center;
+		return bounds;
 	}
 
 	public static Bounds getWorldBounds(FastSpriteRenderer renderer)
@@ -419,16 +422,15 @@ internal static class FastSpriteGeometryUtility
 		// Shared 4x4 grid: 16 vertices / 54 indices, matching the natural nine-slice topology.
 		for (int y = 0; y < 4; ++y)
 		{
-			int vIndex = renderer.getFlipY() ? 3 - y : y;
+			float localY = renderer.getFlipY() ? -ys[y] : ys[y];
 			for (int x = 0; x < 4; ++x)
 			{
-				int uIndex = renderer.getFlipX() ? 3 - x : x;
-				Vector3 position = new(xs[x], ys[y], 0.0f);
+				Vector3 position = new(renderer.getFlipX() ? -xs[x] : xs[x], localY, 0.0f);
 				if (transformPositions)
 				{
 					position = localToBatch.MultiplyPoint3x4(position);
 				}
-				vertices.Add(new FastSpriteVertex(position, color, new Vector2(us[uIndex], vs[vIndex])));
+				vertices.Add(new FastSpriteVertex(position, color, new Vector2(us[x], vs[y])));
 			}
 		}
 		for (int y = 0; y < 3; ++y)
@@ -439,12 +441,7 @@ internal static class FastSpriteGeometryUtility
 				int b = (y + 1) * 4 + x;
 				int c = (y + 1) * 4 + x + 1;
 				int d = y * 4 + x + 1;
-				indices.Add(a);
-				indices.Add(b);
-				indices.Add(c);
-				indices.Add(c);
-				indices.Add(d);
-				indices.Add(a);
+				addQuadIndices(a, b, c, d, renderer.getFlipX() ^ renderer.getFlipY(), indices);
 			}
 		}
 	}
@@ -628,11 +625,13 @@ internal static class FastSpriteGeometryUtility
 	{
 		if (renderer.getFlipX())
 		{
-			(u0, u1) = (u1, u0);
+			x0 = -x0;
+			x1 = -x1;
 		}
 		if (renderer.getFlipY())
 		{
-			(v0, v1) = (v1, v0);
+			y0 = -y0;
+			y1 = -y1;
 		}
 
 		int start = vertices.Count;
@@ -652,12 +651,31 @@ internal static class FastSpriteGeometryUtility
 		vertices.Add(new FastSpriteVertex(p2, color, new Vector2(u1, v1)));
 		vertices.Add(new FastSpriteVertex(p3, color, new Vector2(u1, v0)));
 
-		indices.Add(start + 0);
-		indices.Add(start + 1);
-		indices.Add(start + 2);
-		indices.Add(start + 2);
-		indices.Add(start + 3);
-		indices.Add(start + 0);
+		addQuadIndices(start, start + 1, start + 2, start + 3, renderer.getFlipX() ^ renderer.getFlipY(), indices);
+	}
+
+	private static void addQuadIndices(int a, int b, int c, int d, bool reverse, List<int> indices)
+	{
+		indices.Add(a);
+		indices.Add(reverse ? c : b);
+		indices.Add(reverse ? b : c);
+		indices.Add(c);
+		indices.Add(reverse ? a : d);
+		indices.Add(reverse ? d : a);
+	}
+
+	internal static void setMaskMesh(Mesh mesh, Sprite sprite, List<Vector3> positions)
+	{
+		SpriteMeshData data = getSpriteMeshData(sprite);
+		positions.Clear();
+		for (int i = 0; i < data.mVertices.Length; ++i)
+		{
+			positions.Add(data.mVertices[i]);
+		}
+		mesh.Clear();
+		mesh.SetVertices(positions);
+		mesh.uv = data.mUV;
+		mesh.SetIndices(data.mTriangles, MeshTopology.Triangles, 0);
 	}
 
 	private static SpriteMeshData getSpriteMeshData(Sprite sprite)

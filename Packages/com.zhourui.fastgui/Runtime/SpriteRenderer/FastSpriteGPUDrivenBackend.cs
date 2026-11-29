@@ -659,7 +659,7 @@ internal sealed class FastSpriteGPUDrivenBackend : IDisposable
 			return false;
 		}
 		Shader shader = material != null ? material.shader : null;
-		return shader != null && shader.name == "Sprites/Default";
+		return shader != null && (shader.name == "Sprites/Default" || shader.name == "FastGUI/FastSpriteMasked");
 	}
 
 	private int getOrCreateVirtualTextureSlot(Texture texture)
@@ -764,7 +764,7 @@ internal sealed class FastSpriteGPUDrivenBackend : IDisposable
 	{
 		material = null;
 		mIndirectMergedCommandCount = 0;
-		if (!SystemInfo.supportsComputeShaders || mDrawCommandCount <= 0)
+		if (mSubmissionMode == FastSpriteBackendMode.GPUDrivenDirect || !SystemInfo.supportsComputeShaders || mDrawCommandCount <= 0)
 		{
 			return false;
 		}
@@ -2887,6 +2887,14 @@ internal sealed class FastSpriteGPUDrivenBackend : IDisposable
 			mProxyMaterials[original] = proxy;
 		}
 		return proxy;
+	}
+
+	internal void refreshMaterial(Material source)
+	{
+		if (mProxyMaterials.TryGetValue(source, out Material proxy) && proxy != null)
+		{
+			proxy.CopyPropertiesFromMaterial(source);
+		}
 	}
 
 	private bool syncProxyMaterialsForCurrentPlan()

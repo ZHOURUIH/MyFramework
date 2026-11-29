@@ -294,7 +294,7 @@ public abstract class FastUIRenderElement : MonoBehaviour
 		}
 		return mCachedLocalRotation == Quaternion.identity && mCachedLocalScale == Vector3.one ? 0 : 1;
 	}
-	public virtual bool requiresTMPVertexLayout()
+	public virtual bool requiresTextVertexLayout()
 	{
 		return false;
 	}
@@ -873,10 +873,11 @@ public abstract class FastUIRenderElement : MonoBehaviour
 		topLeft = bottomLeft + yAxis;
 		topRight = bottomRight + yAxis;
 	}
+	protected virtual Rect getLocalDrawingRect(Rect rect) { return rect; }
 	protected virtual void refreshLocalGeometryCache()
 	{
-		Rect rect = mRectTransform.rect;
-		mCachedRect = rect;
+		mCachedRect = mRectTransform.rect;
+		Rect rect = getLocalDrawingRect(mCachedRect);
 		mLocalBottomLeft = new Vector3(rect.xMin, rect.yMin, 0.0f);
 		mLocalTopLeft = new Vector3(rect.xMin, rect.yMax, 0.0f);
 		mLocalTopRight = new Vector3(rect.xMax, rect.yMax, 0.0f);

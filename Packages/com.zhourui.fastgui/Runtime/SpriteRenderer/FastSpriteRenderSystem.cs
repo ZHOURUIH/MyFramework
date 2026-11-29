@@ -93,7 +93,7 @@ public struct FastSpriteFrameProfile
 [ExecuteAlways]
 [DefaultExecutionOrder(10000)]
 [DisallowMultipleComponent]
-[AddComponentMenu("")]
+[AddComponentMenu("FastGUI/Sprites/Fast Sprite Render System")]
 public sealed class FastSpriteRenderSystem : MonoBehaviour
 {
 	private const int TRANSFORM_JOB_MIN_COUNT = 256;
@@ -120,6 +120,7 @@ public sealed class FastSpriteRenderSystem : MonoBehaviour
 
 	private readonly List<FastSpriteRenderer> mRenderers = new(1024);
 	private readonly FastDictionary<FastSpriteBatchKey, FastSpriteBatch> mBatches = new();
+	private Dictionary<(Material source, FastSpriteMaskChannel channel, SpriteMaskInteraction interaction), Material> mMaskedMaterials;
 	private readonly FastSpriteChunkedSortManager mSortGroupSortManager = new();
 	private readonly List<FastSpriteSortGroup> mOrderedSortGroups = new(512);
 	// SortGroup revisions consumed by the EasyECS/GPU plan.
@@ -1020,6 +1021,9 @@ public sealed class FastSpriteRenderSystem : MonoBehaviour
 	public static void clearSpriteMeshCache()
 	{
 		FastSpriteGeometryUtility.clearSpriteMeshCache();
+#if UNITY_6000_3_OR_NEWER
+		FastSpriteTriggerBody2D.clearCache();
+#endif
 	}
 
 	public void setSortMode(FastSpriteSortMode mode)
@@ -1259,6 +1263,10 @@ public sealed class FastSpriteRenderSystem : MonoBehaviour
 	internal FastSpriteBatchKey getBatchKey(FastSpriteRenderer renderer)
 	{
 		Material material = renderer.getMaterial() != null ? renderer.getMaterial() : getDefaultMaterial();
+		if (renderer.maskInteraction != SpriteMaskInteraction.None && material != null)
+		{
+			material = getMaskedMaterial(material, renderer.maskChannel, renderer.maskInteraction);
+		}
 		Texture texture = renderer.getSprite() != null && renderer.getSprite().texture != null
 			? renderer.getSprite().texture
 			: Texture2D.whiteTexture;
@@ -1271,6 +1279,55 @@ public sealed class FastSpriteRenderSystem : MonoBehaviour
 			renderer.getSortingOrder(),
 			material,
 			texture);
+	}
+
+	private Material getMaskedMaterial(Material source, FastSpriteMaskChannel channel, SpriteMaskInteraction interaction)
+	{
+		var key = (source, channel, interaction);
+		mMaskedMaterials ??= new();
+		if (mMaskedMaterials.TryGetValue(key, out Material masked)) { return masked != null ? masked : source; }
+		Shader shader = source.shader;
+		if (shader.name == "Sprites/Default")
+		{
+			shader = Resources.Load<Shader>("FastSpriteMasked");
+		}
+		else if (!source.HasProperty(FastSpriteMask.MASK_BIT) || !source.HasProperty(FastSpriteMask.MASK_COMP))
+		{
+			Debug.LogWarning("FastSpriteMask requires stencil properties _FastSpriteMaskBit and _FastSpriteMaskComp on " + source.shader.name, source);
+			mMaskedMaterials.Add(key, null);
+			return source;
+		}
+		if (shader == null)
+		{
+			Debug.LogError("Missing FastSpriteMasked shader in FastGUI Resources.", this);
+			mMaskedMaterials.Add(key, null);
+			return source;
+		}
+		masked = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+		applyMaskMaterial(source, masked, channel, interaction);
+		mMaskedMaterials.Add(key, masked);
+		return masked;
+	}
+
+	private static void applyMaskMaterial(Material source, Material masked, FastSpriteMaskChannel channel, SpriteMaskInteraction interaction)
+	{
+		masked.CopyPropertiesFromMaterial(source);
+		masked.SetInt(FastSpriteMask.MASK_BIT, FastSpriteMask.getBit(channel));
+		masked.SetInt(FastSpriteMask.MASK_COMP, (int)(interaction == SpriteMaskInteraction.VisibleInsideMask
+			? CompareFunction.Equal : CompareFunction.NotEqual));
+	}
+
+	public void refreshMaterial(Material source)
+	{
+		if (source == null) { return; }
+		mGPUDrivenBackend.refreshMaterial(source);
+		if (mMaskedMaterials == null) { return; }
+		foreach (var pair in mMaskedMaterials)
+		{
+			if (pair.Key.source != source || pair.Value == null) { continue; }
+			applyMaskMaterial(source, pair.Value, pair.Key.channel, pair.Key.interaction);
+			mGPUDrivenBackend.refreshMaterial(pair.Value);
+		}
 	}
 
 	internal Matrix4x4 getWorldToBatchMatrix()
@@ -1733,6 +1790,7 @@ public sealed class FastSpriteRenderSystem : MonoBehaviour
 	}
 	private void LateUpdate()
 	{
+		FastSpriteAnimator.tickAll();
 		flushNow();
 	}
 
@@ -3641,6 +3699,11 @@ public sealed class FastSpriteRenderSystem : MonoBehaviour
 		mOrderedSortGroups.Clear();
 		mActiveBatchCount = 0;
 		mGPUDrivenBackend.Dispose();
+		if (mMaskedMaterials != null)
+		{
+			foreach (Material masked in mMaskedMaterials.Values) { FastSpriteMask.destroyOwned(masked); }
+			mMaskedMaterials.Clear();
+		}
 		mGPUDrivenValidationExpectedSlots.Dispose();
 		mGPUPlanSortingLayerCacheIDs.Dispose();
 		mGPUPlanSortingLayerCacheValues.Dispose();

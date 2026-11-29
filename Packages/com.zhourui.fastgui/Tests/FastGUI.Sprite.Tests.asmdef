@@ -1,0 +1,12 @@
+{
+    "name": "FastGUI.Sprite.Tests",
+    "references": ["FastGUI.Runtime"],
+    "optionalUnityReferences": ["TestAssemblies"],
+    "versionDefines": [
+        {
+            "name": "com.unity.modules.animation",
+            "expression": "1.0.0",
+            "define": "FASTGUI_TEST_ANIMATION"
+        }
+    ]
+}

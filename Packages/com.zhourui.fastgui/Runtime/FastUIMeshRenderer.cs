@@ -1,4 +1,4 @@
-﻿using EasyECS;
+using EasyECS;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -277,19 +277,19 @@ public class FastUIMeshRenderer : MonoBehaviour
 		ensureSystems();
 		return mVertexStreams.getUVECS();
 	}
-	public FastUITMPUV0Data_ECSList getTMPUV0ECS()
+	public FastUITextUV0Data_ECSList getTextUV0ECS()
 	{
 		ensureSystems();
-		return mVertexStreams.getTMPUV0ECS();
+		return mVertexStreams.getTextUV0ECS();
 	}
-	public FastUITMPUV2Data_ECSList getTMPUV2ECS()
+	public FastUITextUV2Data_ECSList getTextUV2ECS()
 	{
 		ensureSystems();
-		return mVertexStreams.getTMPUV2ECS();
+		return mVertexStreams.getTextUV2ECS();
 	}
-	public bool isTMPVertexLayoutEnabled()
+	public bool isTextVertexLayoutEnabled()
 	{
-		return mVertexStreams != null && mVertexStreams.isTMPVertexLayoutEnabled();
+		return mVertexStreams != null && mVertexStreams.isTextVertexLayoutEnabled();
 	}
 	public bool isRegistrationReady()
 	{
@@ -300,13 +300,13 @@ public class FastUIMeshRenderer : MonoBehaviour
 		ensureSystems();
 		return mSystemsInitialized && mVertexStreams != null && mBatchSystem != null && mDrawOrder != null;
 	}
-	public void setTMPVertexLayoutEnabled(bool enabled)
+	public void setTextVertexLayoutEnabled(bool enabled)
 	{
 		if (!isRegistrationReady())
 		{
 			return;
 		}
-		mVertexStreams.setTMPVertexLayoutEnabled(enabled);
+		mVertexStreams.setTextVertexLayoutEnabled(enabled);
 	}
 	public int getAllocatedSlotCount()
 	{
@@ -623,17 +623,17 @@ public class FastUIMeshRenderer : MonoBehaviour
 		ensureSystems();
 		return mVertexStreams.rebuildSlicedImageSlot(slot, x, y, u, v, fillCenter, translationOnly, translation, geometryMatrix, color);
 	}
-	public FastUIGeometryUpdateResult rebuildSimpleTMPTextSlot(int slot, FastUITextSimpleGlyphData_ECSList glyphData, int glyphStart, int glyphCount, int glyphCapacity,
+	public FastUIGeometryUpdateResult rebuildSimpleTextTextSlot(int slot, FastUITextSimpleGlyphData_ECSList glyphData, int glyphStart, int glyphCount, int glyphCapacity,
 		float lineStartX, float baseline, bool translationOnly, Vector3 translation, Matrix4x4 geometryMatrix, Color32 color)
 	{
 		ensureSystems();
-		return mVertexStreams.rebuildSimpleTMPTextSlot(slot, glyphData, glyphStart, glyphCount, glyphCapacity, lineStartX, baseline,
+		return mVertexStreams.rebuildSimpleTextTextSlot(slot, glyphData, glyphStart, glyphCount, glyphCapacity, lineStartX, baseline,
 			translationOnly, translation, geometryMatrix, color);
 	}
-	public FastUIGeometryUpdateResult prepareSimpleTMPTextSlot(int slot, int glyphCount, int glyphCapacity)
+	public FastUIGeometryUpdateResult prepareSimpleTextTextSlot(int slot, int glyphCount, int glyphCapacity)
 	{
 		ensureSystems();
-		return mVertexStreams.prepareSimpleTMPTextSlot(slot, glyphCount, glyphCapacity);
+		return mVertexStreams.prepareSimpleTextTextSlot(slot, glyphCount, glyphCapacity);
 	}
 	public bool tryAllocateInitialSimpleTextRangeBatch(Int_ECSList slots, Int_ECSList vertexCapacities, int slotCount,
 		out int batchVertexStart, out int batchVertexCapacity)
@@ -646,16 +646,16 @@ public class FastUIMeshRenderer : MonoBehaviour
 		ensureSystems();
 		return mVertexStreams.getSimpleTextActiveVertexCount(slot);
 	}
-	public bool refreshSimpleTMPTextUV0Slot(int slot, FastUITextSimpleGlyphData_ECSList glyphECS, int glyphStart, int glyphCount)
+	public bool refreshSimpleTextTextUV0Slot(int slot, FastUITextSimpleGlyphData_ECSList glyphECS, int glyphStart, int glyphCount)
 	{
 		ensureSystems();
-		return mVertexStreams.refreshSimpleTMPTextUV0Slot(slot, glyphECS, glyphStart, glyphCount);
+		return mVertexStreams.refreshSimpleTextTextUV0Slot(slot, glyphECS, glyphStart, glyphCount);
 	}
-	public void rebuildSimpleTMPTextBatch(FastUITextBatchWorkData_ECSList workECS, FastUITextSimpleGlyphData_ECSList glyphECS, int workCount,
+	public void rebuildSimpleTextTextBatch(FastUITextBatchWorkData_ECSList workECS, FastUITextSimpleGlyphData_ECSList glyphECS, int workCount,
 		bool axisAlignedFastPathEnabled, out int axisAlignedWorkCount, out int axisAlignedGlyphCount)
 	{
 		ensureSystems();
-		mVertexStreams.rebuildSimpleTMPTextBatch(workECS, glyphECS, workCount, axisAlignedFastPathEnabled, out axisAlignedWorkCount, out axisAlignedGlyphCount);
+		mVertexStreams.rebuildSimpleTextTextBatch(workECS, glyphECS, workCount, axisAlignedFastPathEnabled, out axisAlignedWorkCount, out axisAlignedGlyphCount);
 	}
 	public int getGeometryVertexStart(int slot)
 	{
@@ -1076,7 +1076,7 @@ public class FastUIMeshRenderer : MonoBehaviour
 			name = "FastUIStableGeometryMesh",
 			subMeshCount = 1
 		};
-		mMesh.MarkDynamic();
+		// D3D11 动态顶点缓冲的局部 SetData 会丢弃其余顶点。FastUI 使用局部 GPU 上传。
 #if UNITY_EDITOR
 		if (Application.isPlaying)
 		{

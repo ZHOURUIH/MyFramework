@@ -28,12 +28,12 @@ public sealed class FastUIGeometryBuilder
 	// 持久顶点仍统一存放在EasyECS；Scratch使用数组可以避免每处理一个元素都触发ECS结构变化和Column重新获取。
 	private Vector3[] mPositions = new Vector3[16];
 	private Vector2[] mUVs = new Vector2[16];
-	private Vector4[] mTMPUV0s = new Vector4[16];
-	private Vector2[] mTMPUV2s = new Vector2[16];
+	private Vector4[] mTextUV0s = new Vector4[16];
+	private Vector2[] mTextUV2s = new Vector2[16];
 	private Color32[] mColors = new Color32[16];
 	private int mVertexCount;
 	private bool mHasVertexColors;
-	private bool mHasTMPVertexData;
+	private bool mHasTextVertexData;
 	public int getVertexCount()
 	{
 		return mVertexCount;
@@ -50,13 +50,13 @@ public sealed class FastUIGeometryBuilder
 	{
 		return mUVs;
 	}
-	public Vector4[] getTMPUV0s()
+	public Vector4[] getTextUV0s()
 	{
-		return mTMPUV0s;
+		return mTextUV0s;
 	}
-	public Vector2[] getTMPUV2s()
+	public Vector2[] getTextUV2s()
 	{
-		return mTMPUV2s;
+		return mTextUV2s;
 	}
 	public Color32[] getColors()
 	{
@@ -66,15 +66,15 @@ public sealed class FastUIGeometryBuilder
 	{
 		return mHasVertexColors;
 	}
-	public bool hasTMPVertexData()
+	public bool hasTextVertexData()
 	{
-		return mHasTMPVertexData;
+		return mHasTextVertexData;
 	}
 	public void Clear()
 	{
 		mVertexCount = 0;
 		mHasVertexColors = false;
-		mHasTMPVertexData = false;
+		mHasTextVertexData = false;
 	}
 	// 添加一个标准Quad。顶点顺序始终沿多边形边界保持一致，DrawOrder据此生成固定索引模板。
 	public void AddQuad(
@@ -118,8 +118,8 @@ public sealed class FastUIGeometryBuilder
 		mColors[start + 3] = color;
 		mHasVertexColors = true;
 	}
-	// 添加TMP兼容Quad。UV0使用Vector4，UV2写入第二套纹理坐标；普通Image仍不会触碰这两组Scratch数据。
-	public void AddTMPQuad(
+	// 添加Text兼容Quad。UV0使用Vector4，UV2写入第二套纹理坐标；普通Image仍不会触碰这两组Scratch数据。
+	public void AddTextQuad(
 		Vector3 bottomLeft,
 		Vector3 topLeft,
 		Vector3 topRight,
@@ -143,18 +143,18 @@ public sealed class FastUIGeometryBuilder
 		mUVs[start + 1] = new Vector2(uv0TopLeft.x, uv0TopLeft.y);
 		mUVs[start + 2] = new Vector2(uv0TopRight.x, uv0TopRight.y);
 		mUVs[start + 3] = new Vector2(uv0BottomRight.x, uv0BottomRight.y);
-		mTMPUV0s[start + 0] = uv0BottomLeft;
-		mTMPUV0s[start + 1] = uv0TopLeft;
-		mTMPUV0s[start + 2] = uv0TopRight;
-		mTMPUV0s[start + 3] = uv0BottomRight;
-		mTMPUV2s[start + 0] = uv2BottomLeft;
-		mTMPUV2s[start + 1] = uv2TopLeft;
-		mTMPUV2s[start + 2] = uv2TopRight;
-		mTMPUV2s[start + 3] = uv2BottomRight;
+		mTextUV0s[start + 0] = uv0BottomLeft;
+		mTextUV0s[start + 1] = uv0TopLeft;
+		mTextUV0s[start + 2] = uv0TopRight;
+		mTextUV0s[start + 3] = uv0BottomRight;
+		mTextUV2s[start + 0] = uv2BottomLeft;
+		mTextUV2s[start + 1] = uv2TopLeft;
+		mTextUV2s[start + 2] = uv2TopRight;
+		mTextUV2s[start + 3] = uv2BottomRight;
 		mVertexCount += 4;
-		mHasTMPVertexData = true;
+		mHasTextVertexData = true;
 	}
-	public void AddTMPQuad(
+	public void AddTextQuad(
 		Vector3 bottomLeft,
 		Vector3 topLeft,
 		Vector3 topRight,
@@ -170,7 +170,7 @@ public sealed class FastUIGeometryBuilder
 		Color32 color)
 	{
 		int start = mVertexCount;
-		AddTMPQuad(bottomLeft, topLeft, topRight, bottomRight, uv0BottomLeft, uv0TopLeft, uv0TopRight, uv0BottomRight,
+		AddTextQuad(bottomLeft, topLeft, topRight, bottomRight, uv0BottomLeft, uv0TopLeft, uv0TopRight, uv0BottomRight,
 			uv2BottomLeft, uv2TopLeft, uv2TopRight, uv2BottomRight);
 		mColors[start + 0] = color;
 		mColors[start + 1] = color;
@@ -206,8 +206,8 @@ public sealed class FastUIGeometryBuilder
 		int capacity = Mathf.NextPowerOfTwo(Mathf.Max(requiredVertexCount, 16));
 		Array.Resize(ref mPositions, capacity);
 		Array.Resize(ref mUVs, capacity);
-		Array.Resize(ref mTMPUV0s, capacity);
-		Array.Resize(ref mTMPUV2s, capacity);
+		Array.Resize(ref mTextUV0s, capacity);
+		Array.Resize(ref mTextUV2s, capacity);
 		Array.Resize(ref mColors, capacity);
 	}
 }

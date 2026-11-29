@@ -36,8 +36,8 @@ public static class FastUIMaskMaterialCache
 	}
 	private static readonly FastDictionary<Key, Entry> mEntries = new();
 	private static readonly HashSet<int> mUnsupportedShaderIDs = new();
-	private static Material mUGUIDefaultMaterial;
-	private static bool mUGUIDefaultMaterialErrorReported;
+	private static Material mFastDefaultStencilMaterial;
+	private static bool mFastDefaultStencilMaterialErrorReported;
 	private static Material mLastSource;
 	private static FastUIMaskState mLastState;
 	private static Entry mLastEntry;
@@ -139,14 +139,14 @@ public static class FastUIMaskMaterialCache
 		}
 		if (isSpriteDefault(source))
 		{
-			return getUGUIDefaultMaterial() != null;
+			return getDefaultStencilMaterial() != null;
 		}
 		return hasStencilProperties(source);
 	}
 	private static Material createMaterial(Material source, FastUIMaskState state)
 	{
-		bool useUGUIDefault = isSpriteDefault(source);
-		Material template = useUGUIDefault ? getUGUIDefaultMaterial() : source;
+		bool useDefaultStencilMaterial = isSpriteDefault(source);
+		Material template = useDefaultStencilMaterial ? getDefaultStencilMaterial() : source;
 		if (template == null)
 		{
 			reportUnsupported(source);
@@ -158,7 +158,7 @@ public static class FastUIMaskMaterialCache
 			return null;
 		}
 		Material material = new(template);
-		if (useUGUIDefault)
+		if (useDefaultStencilMaterial)
 		{
 			copySourceProperties(source, material);
 		}
@@ -202,24 +202,27 @@ public static class FastUIMaskMaterialCache
 	{
 		return source != null && source.shader != null && source.shader.name == "Sprites/Default";
 	}
-	private static Material getUGUIDefaultMaterial()
+	private static Material getDefaultStencilMaterial()
 	{
-		if (mUGUIDefaultMaterial != null)
+		if (mFastDefaultStencilMaterial != null)
 		{
-			return mUGUIDefaultMaterial;
+			return mFastDefaultStencilMaterial;
 		}
-		Material material = Canvas.GetDefaultCanvasMaterial();
-		if (material != null && hasStencilProperties(material))
+		Shader shader = Resources.Load<Shader>("FastGUIStencilDefault");
+		if (shader != null)
 		{
-			mUGUIDefaultMaterial = material;
-			return mUGUIDefaultMaterial;
+			Material material = new(shader)
+			{
+				name = "FastGUI_DefaultStencil",
+				hideFlags = HideFlags.HideAndDontSave,
+			};
+			mFastDefaultStencilMaterial = material;
+			return mFastDefaultStencilMaterial;
 		}
-		if (!mUGUIDefaultMaterialErrorReported)
+		if (!mFastDefaultStencilMaterialErrorReported)
 		{
-			mUGUIDefaultMaterialErrorReported = true;
-			string shaderName = material != null && material.shader != null ? material.shader.name : "null";
-			Debug.LogError("[FastMask] UGUI默认材质不支持Stencil属性,Shader:" + shaderName +
-				". FastMask默认图片Mask需要UGUI默认材质提供_Stencil/_StencilComp/_StencilOp/_StencilWriteMask/_StencilReadMask/_ColorMask.");
+			mFastDefaultStencilMaterialErrorReported = true;
+			Debug.LogError("[FastMask] FastGUI默认Stencil材质加载失败,需要FastGUIStencilDefault shader.");
 		}
 		return null;
 	}

@@ -27,7 +27,7 @@ public sealed class FastUIVertexStreamSystem
 	private const int PREALLOCATED_SIMPLE_TEXT_ACTIVE_VERTEX_COUNT = -2;
 	// Mesh引用由Renderer注入。该System不负责创建或销毁Unity组件，只管理CPU Stream和上传。
 	private Mesh mMesh;
-	private FastUIVertexUploadBackend mVertexUploadBackend = FastUIVertexUploadBackend.DirectGPUBuffer;
+	private FastUIVertexUploadBackend mVertexUploadBackend;
 	// Index由Unity Mesh API维护。FastGUI会动态更新SubMeshDescriptor，Mesh.SetSubMesh(s)依赖Unity内部Index状态；
 	// 因此生产路径统一使用SetIndexBufferData，避免GraphicsBuffer直写与Mesh内部状态分叉。
 	private GraphicsBuffer mPositionGPUBuffer;
@@ -51,10 +51,10 @@ public sealed class FastUIVertexStreamSystem
 	private int mColorDataCount;
 	private FastUIUVData_ECSList mUVECS;
 	private int mUVDataCount;
-	private FastUITMPUV0Data_ECSList mTMPUV0ECS;
-	private int mTMPUV0DataCount;
-	private FastUITMPUV2Data_ECSList mTMPUV2ECS;
-	private int mTMPUV2DataCount;
+	private FastUITextUV0Data_ECSList mTextUV0ECS;
+	private int mTextUV0DataCount;
+	private FastUITextUV2Data_ECSList mTextUV2ECS;
+	private int mTextUV2DataCount;
 	private Int_ECSList mIndexECS;
 	private int mIndexDataCount;
 	private readonly Int_ECSList mFreeSlots;
@@ -76,7 +76,7 @@ public sealed class FastUIVertexStreamSystem
 	private const int POSITION_BYTES_PER_VERTEX = 12;
 	private const int COLOR_BYTES_PER_VERTEX = 4;
 	private const int IMAGE_UV_BYTES_PER_VERTEX = 8;
-	private const int TMP_UV_BYTES_PER_VERTEX = 24;
+	private const int TEXT_UV_BYTES_PER_VERTEX = 24;
 	private const int FULL_UPLOAD_REASON_NONE = 0;
 	private const int FULL_UPLOAD_REASON_FORCE = 1;
 	private const int FULL_UPLOAD_REASON_BUFFER_RESIZE = 2;
@@ -86,7 +86,7 @@ public sealed class FastUIVertexStreamSystem
 	private int mForceFullPositionReason;
 	private int mForceFullColorReason;
 	private int mForceFullUVReason;
-	private bool mTMPVertexLayoutEnabled;
+	private bool mTextVertexLayoutEnabled;
 	private bool mVertexLayoutDirty;
 	private int mDirtyRangeMergeGap;
 	private FastUIDirtyUploadMode mDirtyUploadMode = FastUIDirtyUploadMode.AdaptiveCost;
@@ -96,12 +96,15 @@ public sealed class FastUIVertexStreamSystem
 	// 纯Image/RawImage UV0更新只写8B TexCoord0流。同进程校准连续两轮证明，
 	// 512B策略比通用1024B显著减少过度Range合并，同时不增加GPU耗时；其他Stream继续使用1024B。
 	private int mUV0OnlyUploadCallPenaltyBytes = 512;
-	// 不能通过UV2 DirtyCount间接判断是否存在完整UV更新：TMP Layout关闭时完整UV也不会产生UV2 Range。
+	// 不能通过UV2 DirtyCount间接判断是否存在完整UV更新：Text Layout关闭时完整UV也不会产生UV2 Range。
 	// markUVSlotDirty显式记录本帧是否出现过完整UV Dirty，确保512B只用于真正纯UV0Only帧。
 	private bool mHasFullUVDirty;
 	public FastUIVertexStreamSystem(Mesh mesh)
 	{
 		mMesh = mesh;
+		// D3D11 的 Mesh 顶点缓冲可能继续渲染旧数据，使用 Mesh API 提交同样的局部区间。
+		mVertexUploadBackend = SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D11 ?
+			FastUIVertexUploadBackend.MeshCPUCopy : FastUIVertexUploadBackend.DirectGPUBuffer;
 		mGeometryRanges = new FastUIGeometryRangeData_ECSList(256);
 		mSimpleTextActiveVertexCounts = new Int_ECSList(256);
 		mSimpleTextClearEndVertexCounts = new Int_ECSList(256);
@@ -129,17 +132,17 @@ public sealed class FastUIVertexStreamSystem
 	{
 		return mUVECS;
 	}
-	public FastUITMPUV0Data_ECSList getTMPUV0ECS()
+	public FastUITextUV0Data_ECSList getTextUV0ECS()
 	{
-		return mTMPUV0ECS;
+		return mTextUV0ECS;
 	}
-	public FastUITMPUV2Data_ECSList getTMPUV2ECS()
+	public FastUITextUV2Data_ECSList getTextUV2ECS()
 	{
-		return mTMPUV2ECS;
+		return mTextUV2ECS;
 	}
-	public bool isTMPVertexLayoutEnabled()
+	public bool isTextVertexLayoutEnabled()
 	{
-		return mTMPVertexLayoutEnabled;
+		return mTextVertexLayoutEnabled;
 	}
 	public Int_ECSList getIndexECS()
 	{
@@ -239,7 +242,7 @@ public sealed class FastUIVertexStreamSystem
 		return getGeometryVertexCount(slot) / 4 * 6;
 	}
 	// Index保留容量直接复用GeometryRange的VertexCapacity，不再维护第二套容量状态。
-	// 普通单Quad仍然只保留6个Index；复杂Image/TMP扩过一次后可在该容量内局部改变实际Quad数量。
+	// 普通单Quad仍然只保留6个Index；复杂Image/Text扩过一次后可在该容量内局部改变实际Quad数量。
 	public int getGeometryIndexCapacity(int slot)
 	{
 		return getGeometryVertexCapacity(slot) / 4 * 6;
@@ -348,20 +351,20 @@ public sealed class FastUIVertexStreamSystem
 		return false;
 #endif
 	}
-	// Canvas一旦进入TMP顶点布局后保持到Renderer销毁。
-	// IMAGE->TMP提升时需要把已有普通UV补到TMP Stream；若之后再降级并二次提升，
-	// copyBaseUVToTMPData会把已存在文字的SDF Scale/Character Mapping覆盖成普通图片默认值。
-	// 图片Shader只读取TexCoord0.xy，不受额外TMP Stream影响，因此这里使用单向提升换取稳定正确性。
-	public void setTMPVertexLayoutEnabled(bool enabled)
+	// Canvas一旦进入Text顶点布局后保持到Renderer销毁。
+	// IMAGE->Text提升时需要把已有普通UV补到Text Stream；若之后再降级并二次提升，
+	// copyBaseUVToTextData会把已存在文字的SDF Scale/Character Mapping覆盖成普通图片默认值。
+	// 图片Shader只读取TexCoord0.xy，不受额外Text Stream影响，因此这里使用单向提升换取稳定正确性。
+	public void setTextVertexLayoutEnabled(bool enabled)
 	{
-		if (!enabled || mTMPVertexLayoutEnabled)
+		if (!enabled || mTextVertexLayoutEnabled)
 		{
 			return;
 		}
-		mTMPVertexLayoutEnabled = true;
+		mTextVertexLayoutEnabled = true;
 		mVertexLayoutDirty = true;
-		ensureTMPVertexCapacity(Mathf.Max(mPositionDataCount, Mathf.Max(mVertexSpan, 4)));
-		copyBaseUVToTMPData();
+		ensureTextVertexCapacity(Mathf.Max(mPositionDataCount, Mathf.Max(mVertexSpan, 4)));
+		copyBaseUVToTextData();
 		forceFullVertexStreams(FULL_UPLOAD_REASON_FORCE);
 	}
 	public void dispose()
@@ -392,15 +395,15 @@ public sealed class FastUIVertexStreamSystem
 			mUVECS.Dispose();
 			mUVECS = null;
 		}
-		if (mTMPUV0ECS != null)
+		if (mTextUV0ECS != null)
 		{
-			mTMPUV0ECS.Dispose();
-			mTMPUV0ECS = null;
+			mTextUV0ECS.Dispose();
+			mTextUV0ECS = null;
 		}
-		if (mTMPUV2ECS != null)
+		if (mTextUV2ECS != null)
 		{
-			mTMPUV2ECS.Dispose();
-			mTMPUV2ECS = null;
+			mTextUV2ECS.Dispose();
+			mTextUV2ECS = null;
 		}
 		if (mIndexECS != null)
 		{
@@ -454,13 +457,13 @@ public sealed class FastUIVertexStreamSystem
 	{
 		mHasFullUVDirty = true;
 		addSlotVertexRange(mDirtyUVRanges, slot);
-		if (mTMPVertexLayoutEnabled)
+		if (mTextVertexLayoutEnabled)
 		{
 			addSlotVertexRange(mDirtyUV2Ranges, slot);
 		}
 	}
-	// Simple Image/RawImage只改变TexCoord0.xy时，TMP UV2(character mapping)并没有变化。
-	// 在混合Image+TMP Canvas中只标记UV0，避免为图片Sprite切换重复上传整段UV2 Stream。
+	// Simple Image/RawImage只改变TexCoord0.xy时，Text UV2(character mapping)并没有变化。
+	// 在混合Image+Text Canvas中只标记UV0，避免为图片Sprite切换重复上传整段UV2 Stream。
 	public void markUV0SlotDirty(int slot)
 	{
 		addSlotVertexRange(mDirtyUVRanges, slot);
@@ -501,22 +504,22 @@ public sealed class FastUIVertexStreamSystem
 		int vertexStart = getGeometryVertexStart(slot);
 		Vector3[] sourcePositions = builder.getPositions();
 		Vector2[] sourceUVs = builder.getUVs();
-		Vector4[] sourceTMPUV0s = builder.getTMPUV0s();
-		Vector2[] sourceTMPUV2s = builder.getTMPUV2s();
+		Vector4[] sourceTextUV0s = builder.getTextUV0s();
+		Vector2[] sourceTextUV2s = builder.getTextUV2s();
 		Color32[] sourceColors = builder.getColors();
 		bool hasVertexColors = builder.hasVertexColors();
-		bool hasTMPVertexData = builder.hasTMPVertexData();
-		if (hasTMPVertexData && !mTMPVertexLayoutEnabled)
+		bool hasTextVertexData = builder.hasTextVertexData();
+		if (hasTextVertexData && !mTextVertexLayoutEnabled)
 		{
-			setTMPVertexLayoutEnabled(true);
+			setTextVertexLayoutEnabled(true);
 		}
 		var positionColumn = mPositionECS.getPositionColumn();
 		var colorColumn = mColorECS.getColorColumn();
 		var uvColumn = mUVECS.getUVColumn();
-		if (mTMPVertexLayoutEnabled)
+		if (mTextVertexLayoutEnabled)
 		{
-			var tmpUV0Column = mTMPUV0ECS.getUVColumn();
-			var tmpUV2Column = mTMPUV2ECS.getUVColumn();
+			var tmpUV0Column = mTextUV0ECS.getUVColumn();
+			var tmpUV2Column = mTextUV2ECS.getUVColumn();
 			for (int i = 0; i < vertexCount; ++i)
 			{
 				int target = vertexStart + i;
@@ -524,8 +527,8 @@ public sealed class FastUIVertexStreamSystem
 				colorColumn[target] = hasVertexColors ? multiplyColor(color, sourceColors[i]) : color;
 				Vector2 uv = sourceUVs[i];
 				uvColumn[target] = uv;
-				tmpUV0Column[target] = hasTMPVertexData ? sourceTMPUV0s[i] : new Vector4(uv.x, uv.y, 0.0f, 1.0f);
-				tmpUV2Column[target] = hasTMPVertexData ? sourceTMPUV2s[i] : default;
+				tmpUV0Column[target] = hasTextVertexData ? sourceTextUV0s[i] : new Vector4(uv.x, uv.y, 0.0f, 1.0f);
+				tmpUV2Column[target] = hasTextVertexData ? sourceTextUV2s[i] : default;
 			}
 		}
 		else
@@ -542,7 +545,7 @@ public sealed class FastUIVertexStreamSystem
 	}
 
 	// 小批量Text使用直接路径，Glyph的Scale/Padding/UV已在Layout阶段预计算。
-	public FastUIGeometryUpdateResult rebuildSimpleTMPTextSlot(int slot, FastUITextSimpleGlyphData_ECSList glyphData, int glyphStart, int glyphCount, int glyphCapacity,
+	public FastUIGeometryUpdateResult rebuildSimpleTextTextSlot(int slot, FastUITextSimpleGlyphData_ECSList glyphData, int glyphStart, int glyphCount, int glyphCapacity,
 		float lineStartX, float baseline, bool translationOnly, Vector3 translation, Matrix4x4 geometryMatrix, Color32 color)
 	{
 		int safeGlyphCount = Mathf.Max(glyphCount, 0);
@@ -553,16 +556,16 @@ public sealed class FastUIVertexStreamSystem
 			finishSimpleTextGeometryWrite(slot, vertexCount, result.mVertexStart);
 			return result;
 		}
-		if (!mTMPVertexLayoutEnabled)
+		if (!mTextVertexLayoutEnabled)
 		{
-			setTMPVertexLayoutEnabled(true);
+			setTextVertexLayoutEnabled(true);
 		}
 		int vertexStart = getGeometryVertexStart(slot);
 		var positionColumn = mPositionECS.getPositionColumn();
 		var colorColumn = mColorECS.getColorColumn();
 		var uvColumn = mUVECS.getUVColumn();
-		var tmpUV0Column = mTMPUV0ECS.getUVColumn();
-		var tmpUV2Column = mTMPUV2ECS.getUVColumn();
+		var tmpUV0Column = mTextUV0ECS.getUVColumn();
+		var tmpUV2Column = mTextUV2ECS.getUVColumn();
 		var penXColumn = glyphData.getPenXColumn();
 		var leftOffsetColumn = glyphData.getLeftOffsetColumn();
 		var topOffsetColumn = glyphData.getTopOffsetColumn();
@@ -629,12 +632,12 @@ public sealed class FastUIVertexStreamSystem
 		finishSimpleTextGeometryWrite(slot, vertexCount, vertexStart);
 		return result;
 	}
-	public FastUIGeometryUpdateResult prepareSimpleTMPTextSlot(int slot, int glyphCount, int glyphCapacity)
+	public FastUIGeometryUpdateResult prepareSimpleTextTextSlot(int slot, int glyphCount, int glyphCapacity)
 	{
 		int safeGlyphCount = Mathf.Max(glyphCount, 0);
 		return ensureSimpleTextGeometryRange(slot, safeGlyphCount * 4, Mathf.Max(glyphCapacity, safeGlyphCount) * 4);
 	}
-	public bool refreshSimpleTMPTextUV0Slot(int slot, FastUITextSimpleGlyphData_ECSList glyphECS, int glyphStart, int glyphCount)
+	public bool refreshSimpleTextTextUV0Slot(int slot, FastUITextSimpleGlyphData_ECSList glyphECS, int glyphStart, int glyphCount)
 	{
 		if (slot < 0 || glyphECS == null || glyphStart < 0 || glyphCount < 0 || glyphStart + glyphCount > glyphECS.Count)
 		{
@@ -646,9 +649,9 @@ public sealed class FastUIVertexStreamSystem
 		{
 			return false;
 		}
-		if (!mTMPVertexLayoutEnabled)
+		if (!mTextVertexLayoutEnabled)
 		{
-			setTMPVertexLayoutEnabled(true);
+			setTextVertexLayoutEnabled(true);
 		}
 		var uvLeftColumn = glyphECS.getUVLeftColumn();
 		var uvBottomColumn = glyphECS.getUVBottomColumn();
@@ -656,7 +659,7 @@ public sealed class FastUIVertexStreamSystem
 		var uvTopColumn = glyphECS.getUVTopColumn();
 		var sdfScaleColumn = glyphECS.getSDFScaleColumn();
 		var uvColumn = mUVECS.getUVColumn();
-		var tmpUV0Column = mTMPUV0ECS.getUVColumn();
+		var tmpUV0Column = mTextUV0ECS.getUVColumn();
 		for (int glyphIndex = 0; glyphIndex < glyphCount; ++glyphIndex)
 		{
 			int source = glyphStart + glyphIndex;
@@ -680,7 +683,7 @@ public sealed class FastUIVertexStreamSystem
 	}
 	// Work ECS只保存Glyph Range引用；Glyph直接来自Canvas Persistent Glyph ECS。
 	// 不再存在Per-Text Glyph -> 临时Canvas Glyph的每帧搬运。
-	public void rebuildSimpleTMPTextBatch(FastUITextBatchWorkData_ECSList workECS, FastUITextSimpleGlyphData_ECSList glyphECS, int workCount,
+	public void rebuildSimpleTextTextBatch(FastUITextBatchWorkData_ECSList workECS, FastUITextSimpleGlyphData_ECSList glyphECS, int workCount,
 		bool axisAlignedFastPathEnabled, out int axisAlignedWorkCount, out int axisAlignedGlyphCount)
 	{
 		axisAlignedWorkCount = 0;
@@ -689,9 +692,9 @@ public sealed class FastUIVertexStreamSystem
 		{
 			return;
 		}
-		if (!mTMPVertexLayoutEnabled)
+		if (!mTextVertexLayoutEnabled)
 		{
-			setTMPVertexLayoutEnabled(true);
+			setTextVertexLayoutEnabled(true);
 		}
 		var slotColumn = workECS.getSlotColumn();
 		var vertexStartColumn = workECS.getVertexStartColumn();
@@ -722,8 +725,8 @@ public sealed class FastUIVertexStreamSystem
 		var positionColumn = mPositionECS.getPositionColumn();
 		var colorColumn = mColorECS.getColorColumn();
 		var uvColumn = mUVECS.getUVColumn();
-		var tmpUV0Column = mTMPUV0ECS.getUVColumn();
-		var tmpUV2Column = mTMPUV2ECS.getUVColumn();
+		var tmpUV0Column = mTextUV0ECS.getUVColumn();
+		var tmpUV2Column = mTextUV2ECS.getUVColumn();
 		int safeWorkCount = Mathf.Min(workCount, workECS.Count);
 		for (int workIndex = 0; workIndex < safeWorkCount; ++workIndex)
 		{
@@ -937,7 +940,7 @@ public sealed class FastUIVertexStreamSystem
 		mDirtyColorRanges.Add(new FastUIRangeData(start, end));
 		mDirtyUVRanges.Add(new FastUIRangeData(start, end));
 		mHasFullUVDirty = true;
-		if (mTMPVertexLayoutEnabled)
+		if (mTextVertexLayoutEnabled)
 		{
 			mDirtyUV2Ranges.Add(new FastUIRangeData(start, end));
 		}
@@ -973,8 +976,8 @@ public sealed class FastUIVertexStreamSystem
 		var positionColumn = mPositionECS.getPositionColumn();
 		var colorColumn = mColorECS.getColorColumn();
 		var uvColumn = mUVECS.getUVColumn();
-		var tmpUV0Column = mTMPVertexLayoutEnabled ? mTMPUV0ECS.getUVColumn() : default;
-		var tmpUV2Column = mTMPVertexLayoutEnabled ? mTMPUV2ECS.getUVColumn() : default;
+		var tmpUV0Column = mTextVertexLayoutEnabled ? mTextUV0ECS.getUVColumn() : default;
+		var tmpUV2Column = mTextVertexLayoutEnabled ? mTextUV2ECS.getUVColumn() : default;
 		int write = vertexStart;
 		for (int yi = 0; yi < 3; ++yi)
 		{
@@ -1034,7 +1037,7 @@ public sealed class FastUIVertexStreamSystem
 				uvColumn[write + 1] = uvTopLeft;
 				uvColumn[write + 2] = uvTopRight;
 				uvColumn[write + 3] = uvBottomRight;
-				if (mTMPVertexLayoutEnabled)
+				if (mTextVertexLayoutEnabled)
 				{
 					tmpUV0Column[write + 0] = new Vector4(uvBottomLeft.x, uvBottomLeft.y, 0.0f, 1.0f);
 					tmpUV0Column[write + 1] = new Vector4(uvTopLeft.x, uvTopLeft.y, 0.0f, 1.0f);
@@ -1100,14 +1103,14 @@ public sealed class FastUIVertexStreamSystem
 			return false;
 		}
 		var baseUV = mUVECS.getUVColumn();
-		var tmpUV = mTMPVertexLayoutEnabled ? mTMPUV0ECS.getUVColumn() : default;
+		var textUV = mTextVertexLayoutEnabled ? mTextUV0ECS.getUVColumn() : default;
 		for (int i = 0; i < 4; ++i)
 		{
 			float x = i < 2 ? uv.xMin : uv.xMax;
 			float y = i == 1 || i == 2 ? uv.yMax : uv.yMin;
 			Vector2 current = baseUV[start + i];
 			if (current.x != x || current.y != y ||
-				(mTMPVertexLayoutEnabled && (tmpUV[start + i].x != x || tmpUV[start + i].y != y)))
+				(mTextVertexLayoutEnabled && (textUV[start + i].x != x || textUV[start + i].y != y)))
 			{
 				return false;
 			}
@@ -1149,29 +1152,29 @@ public sealed class FastUIVertexStreamSystem
 		uvColumn[vertexStart + 1] = new Vector2(left, top);
 		uvColumn[vertexStart + 2] = new Vector2(right, top);
 		uvColumn[vertexStart + 3] = new Vector2(right, bottom);
-		if (mTMPVertexLayoutEnabled)
+		if (mTextVertexLayoutEnabled)
 		{
-			var tmpUV0Column = mTMPUV0ECS.getUVColumn();
+			var textUV0Column = mTextUV0ECS.getUVColumn();
 			if (onlyUV0)
 			{
 				for (int i = vertexStart; i < vertexStart + 4; ++i)
 				{
-					ref Vector4 uv = ref tmpUV0Column[i];
+					ref Vector4 uv = ref textUV0Column[i];
 					Vector2 xy = uvColumn[i];
 					uv.x = xy.x;
 					uv.y = xy.y;
 				}
 				return;
 			}
-			var tmpUV2Column = mTMPUV2ECS.getUVColumn();
-			tmpUV0Column[vertexStart + 0] = new Vector4(left, bottom, 0.0f, 1.0f);
-			tmpUV0Column[vertexStart + 1] = new Vector4(left, top, 0.0f, 1.0f);
-			tmpUV0Column[vertexStart + 2] = new Vector4(right, top, 0.0f, 1.0f);
-			tmpUV0Column[vertexStart + 3] = new Vector4(right, bottom, 0.0f, 1.0f);
-			tmpUV2Column[vertexStart + 0] = default;
-			tmpUV2Column[vertexStart + 1] = default;
-			tmpUV2Column[vertexStart + 2] = default;
-			tmpUV2Column[vertexStart + 3] = default;
+			var textUV2Column = mTextUV2ECS.getUVColumn();
+			textUV0Column[vertexStart + 0] = new Vector4(left, bottom, 0.0f, 1.0f);
+			textUV0Column[vertexStart + 1] = new Vector4(left, top, 0.0f, 1.0f);
+			textUV0Column[vertexStart + 2] = new Vector4(right, top, 0.0f, 1.0f);
+			textUV0Column[vertexStart + 3] = new Vector4(right, bottom, 0.0f, 1.0f);
+			textUV2Column[vertexStart + 0] = default;
+			textUV2Column[vertexStart + 1] = default;
+			textUV2Column[vertexStart + 2] = default;
+			textUV2Column[vertexStart + 3] = default;
 		}
 	}
 
@@ -1311,10 +1314,10 @@ public sealed class FastUIVertexStreamSystem
 #if UNITY_EDITOR
 		Bounds preservedEditorBounds = mMesh.bounds;
 #endif
-		if (mTMPVertexLayoutEnabled)
+		if (mTextVertexLayoutEnabled)
 		{
-			ensureTMPVertexCapacity(Mathf.Max(mPositionDataCount, mGPUVertexCapacity));
-			mMesh.SetVertexBufferParams(mGPUVertexCapacity, FastUIVertex.TMP_VERTEX_LAYOUT);
+			ensureTextVertexCapacity(Mathf.Max(mPositionDataCount, mGPUVertexCapacity));
+			mMesh.SetVertexBufferParams(mGPUVertexCapacity, FastUIVertex.TEXT_VERTEX_LAYOUT);
 		}
 		else
 		{
@@ -1404,20 +1407,20 @@ public sealed class FastUIVertexStreamSystem
 			uploadVertexStreamDataCPU(colorView, 0, vertexCount, FastUIVertex.COLOR_STREAM);
 			++stats.mVertexUploadCallCount;
 			stats.mUploadedVertexCount += vertexCount;
-			if (mTMPVertexLayoutEnabled)
+			if (mTextVertexLayoutEnabled)
 			{
-				if (mTMPUV0ECS == null || mTMPUV2ECS == null || vertexCount > mTMPUV0DataCount || vertexCount > mTMPUV2DataCount)
+				if (mTextUV0ECS == null || mTextUV2ECS == null || vertexCount > mTextUV0DataCount || vertexCount > mTextUV2DataCount)
 				{
 					return false;
 				}
-				var uv0Column = mTMPUV0ECS.getUVColumn();
+				var uv0Column = mTextUV0ECS.getUVColumn();
 				ref Vector4 firstUV0 = ref uv0Column[0];
 				NativeArray<Vector4> uv0View = FastUINativeArrayBridge.createView(ref firstUV0, vertexCount);
 				uploadVertexStreamDataCPU(uv0View, 0, vertexCount, FastUIVertex.UV_STREAM);
-				var uv2Column = mTMPUV2ECS.getUVColumn();
+				var uv2Column = mTextUV2ECS.getUVColumn();
 				ref Vector2 firstUV2 = ref uv2Column[0];
 				NativeArray<Vector2> uv2View = FastUINativeArrayBridge.createView(ref firstUV2, vertexCount);
-				uploadVertexStreamDataCPU(uv2View, 0, vertexCount, FastUIVertex.TMP_UV2_STREAM);
+				uploadVertexStreamDataCPU(uv2View, 0, vertexCount, FastUIVertex.TEXT_UV2_STREAM);
 				stats.mVertexUploadCallCount += 2;
 
 				stats.mUploadedVertexCount += vertexCount;
@@ -1578,16 +1581,16 @@ public sealed class FastUIVertexStreamSystem
 	private void uploadUVStream(ref FastUIFrameStats stats)
 	{
 		int dirtyCount = mDirtyUVRanges.Count;
-		// UV0继续沿用旧版“TMP Canvas=24B/vertex + 2次调用”的AdaptiveCost决策模型，
+		// UV0继续沿用旧版“Text Canvas=24B/vertex + 2次调用”的AdaptiveCost决策模型，
 		// 保持既定的Range成本模型不变；仅在确认整帧都是UV0Only时切换到实测更优的512B调用成本。
-		int policyBytesPerVertex = mTMPVertexLayoutEnabled ? TMP_UV_BYTES_PER_VERTEX : IMAGE_UV_BYTES_PER_VERTEX;
-		int policyCallsPerRange = mTMPVertexLayoutEnabled ? 2 : 1;
+		int policyBytesPerVertex = mTextVertexLayoutEnabled ? TEXT_UV_BYTES_PER_VERTEX : IMAGE_UV_BYTES_PER_VERTEX;
+		int policyCallsPerRange = mTextVertexLayoutEnabled ? 2 : 1;
 		bool pureUV0Only = dirtyCount > 0 && !mHasFullUVDirty && !mForceFullUVUpload;
 		int uv0PenaltyBytes = pureUV0Only ? mUV0OnlyUploadCallPenaltyBytes : mUploadCallPenaltyBytes;
 		int mergedCount = buildMergedRanges(mDirtyUVRanges, policyBytesPerVertex, policyCallsPerRange, uv0PenaltyBytes, out int mergedVertexCount);
 
 		FastUIDirtyUploadChoice choice = chooseDirtyUploadChoice(mForceFullUVUpload, mergedCount, mergedVertexCount, policyBytesPerVertex, policyCallsPerRange, uv0PenaltyBytes);
-		bool hasUV2Work = mTMPVertexLayoutEnabled && (mForceFullUVUpload || mDirtyUV2Ranges.Count > 0);
+		bool hasUV2Work = mTextVertexLayoutEnabled && (mForceFullUVUpload || mDirtyUV2Ranges.Count > 0);
 		// UV2只会由markUVSlotDirty与UV0成对追加；若Count完全相同，说明本帧没有UV0Only图片更新，
 		// 两个Dirty序列天然一一对应，可直接复用UV0已经完成的排序/合并结果，避免Text路径重复Merge。
 		bool reuseUV0MergedForUV2 = !mForceFullUVUpload && dirtyCount > 0 && dirtyCount == mDirtyUV2Ranges.Count;
@@ -1712,13 +1715,13 @@ public sealed class FastUIVertexStreamSystem
 		{
 			return;
 		}
-		if (mTMPVertexLayoutEnabled)
+		if (mTextVertexLayoutEnabled)
 		{
-			if (mTMPUV0ECS == null)
+			if (mTextUV0ECS == null)
 			{
 				return;
 			}
-			var uv0Column = mTMPUV0ECS.getUVColumn();
+			var uv0Column = mTextUV0ECS.getUVColumn();
 			ref Vector4 firstUV0 = ref uv0Column[startVertex];
 			NativeArray<Vector4> uv0View = FastUINativeArrayBridge.createView(ref firstUV0, vertexCount);
 			uploadVertexStreamData(uv0View, startVertex, vertexCount, FastUIVertex.UV_STREAM);
@@ -1735,14 +1738,14 @@ public sealed class FastUIVertexStreamSystem
 	}
 	private void uploadUV2RangeDirect(int startVertex, int vertexCount)
 	{
-		if (!mTMPVertexLayoutEnabled || mTMPUV2ECS == null || vertexCount <= 0 || startVertex < 0 || startVertex + vertexCount > mUVDataCount)
+		if (!mTextVertexLayoutEnabled || mTextUV2ECS == null || vertexCount <= 0 || startVertex < 0 || startVertex + vertexCount > mUVDataCount)
 		{
 			return;
 		}
-		var uv2Column = mTMPUV2ECS.getUVColumn();
+		var uv2Column = mTextUV2ECS.getUVColumn();
 		ref Vector2 firstUV2 = ref uv2Column[startVertex];
 		NativeArray<Vector2> uv2View = FastUINativeArrayBridge.createView(ref firstUV2, vertexCount);
-		uploadVertexStreamData(uv2View, startVertex, vertexCount, FastUIVertex.TMP_UV2_STREAM);
+		uploadVertexStreamData(uv2View, startVertex, vertexCount, FastUIVertex.TEXT_UV2_STREAM);
 	}
 
 	private void uploadVertexStreamDataCPU<T>(NativeArray<T> view, int startVertex, int vertexCount, int stream) where T : struct
@@ -1801,7 +1804,7 @@ public sealed class FastUIVertexStreamSystem
 		uploadUV0RangeDirect(0, vertexCount);
 		++stats.mVertexUploadCallCount;
 		stats.mUploadedVertexCount += vertexCount;
-		if (mTMPVertexLayoutEnabled)
+		if (mTextVertexLayoutEnabled)
 		{
 			uploadUV2RangeDirect(0, vertexCount);
 
@@ -1839,7 +1842,7 @@ public sealed class FastUIVertexStreamSystem
 		{
 			return mUV0GPUBuffer;
 		}
-		if (stream == FastUIVertex.TMP_UV2_STREAM)
+		if (stream == FastUIVertex.TEXT_UV2_STREAM)
 		{
 			return mUV2GPUBuffer;
 		}
@@ -1859,7 +1862,7 @@ public sealed class FastUIVertexStreamSystem
 		{
 			mUV0GPUBuffer = buffer;
 		}
-		else if (stream == FastUIVertex.TMP_UV2_STREAM)
+		else if (stream == FastUIVertex.TEXT_UV2_STREAM)
 		{
 			mUV2GPUBuffer = buffer;
 		}
@@ -1875,7 +1878,7 @@ public sealed class FastUIVertexStreamSystem
 		disposeDirectGPUVertexBuffer(FastUIVertex.POSITION_STREAM);
 		disposeDirectGPUVertexBuffer(FastUIVertex.COLOR_STREAM);
 		disposeDirectGPUVertexBuffer(FastUIVertex.UV_STREAM);
-		disposeDirectGPUVertexBuffer(FastUIVertex.TMP_UV2_STREAM);
+		disposeDirectGPUVertexBuffer(FastUIVertex.TEXT_UV2_STREAM);
 		if (mVertexUploadBackend == FastUIVertexUploadBackend.DirectGPUBuffer)
 		{
 			mDirectGPUVertexSeedRequired = true;
@@ -1895,7 +1898,7 @@ public sealed class FastUIVertexStreamSystem
 		bool use16 = mGPUIndexFormatInitialized && mGPUIndexFormat == IndexFormat.UInt16;
 		if (use16 && !fillIndex16Staging(sourceIndices, sourceStart, indexCount))
 		{
-			upgradeGPUIndexFormatToUInt32(ref stats);
+			ensureGPUIndexFormatUInt32(ref stats);
 			use16 = false;
 		}
 		var indexColumn = sourceIndices.getValueColumn();
@@ -1957,7 +1960,7 @@ public sealed class FastUIVertexStreamSystem
 		}
 		return mVertexSpan <= ushort.MaxValue ? IndexFormat.UInt16 : IndexFormat.UInt32;
 	}
-	private void upgradeGPUIndexFormatToUInt32(ref FastUIFrameStats stats)
+	private void ensureGPUIndexFormatUInt32(ref FastUIFrameStats stats)
 	{
 		if (mGPUIndexFormatInitialized && mGPUIndexFormat == IndexFormat.UInt32)
 		{
@@ -2137,8 +2140,8 @@ public sealed class FastUIVertexStreamSystem
 		int colorCapacity = mColorECS != null ? mColorECS.Capacity : 0;
 		int uvCapacity = mUVECS != null ? mUVECS.Capacity : 0;
 		bool baseReady = positionCapacity >= vertexCount && colorCapacity >= vertexCount && uvCapacity >= vertexCount;
-		bool tmpReady = !mTMPVertexLayoutEnabled || (mTMPUV0ECS != null && mTMPUV2ECS != null &&
-			mTMPUV0ECS.Capacity >= vertexCount && mTMPUV2ECS.Capacity >= vertexCount);
+		bool tmpReady = !mTextVertexLayoutEnabled || (mTextUV0ECS != null && mTextUV2ECS != null &&
+			mTextUV0ECS.Capacity >= vertexCount && mTextUV2ECS.Capacity >= vertexCount);
 		if (baseReady && tmpReady)
 		{
 			return;
@@ -2186,57 +2189,57 @@ public sealed class FastUIVertexStreamSystem
 			});
 			++mUVDataCount;
 		}
-		if (mTMPVertexLayoutEnabled)
+		if (mTextVertexLayoutEnabled)
 		{
-			ensureTMPVertexCapacity(capacity);
+			ensureTextVertexCapacity(capacity);
 		}
 	}
-	private void ensureTMPVertexCapacity(int vertexCount)
+	private void ensureTextVertexCapacity(int vertexCount)
 	{
 		if (vertexCount <= 0)
 		{
 			return;
 		}
 		int capacity = Mathf.NextPowerOfTwo(Mathf.Max(vertexCount, 4));
-		if (mTMPUV0ECS == null)
+		if (mTextUV0ECS == null)
 		{
-			mTMPUV0ECS = new FastUITMPUV0Data_ECSList(capacity);
-			mTMPUV0DataCount = 0;
+			mTextUV0ECS = new FastUITextUV0Data_ECSList(capacity);
+			mTextUV0DataCount = 0;
 		}
-		if (mTMPUV2ECS == null)
+		if (mTextUV2ECS == null)
 		{
-			mTMPUV2ECS = new FastUITMPUV2Data_ECSList(capacity);
-			mTMPUV2DataCount = 0;
+			mTextUV2ECS = new FastUITextUV2Data_ECSList(capacity);
+			mTextUV2DataCount = 0;
 		}
-		mTMPUV0ECS.EnsureCapacity(capacity);
-		mTMPUV2ECS.EnsureCapacity(capacity);
-		while (mTMPUV0DataCount < capacity)
+		mTextUV0ECS.EnsureCapacity(capacity);
+		mTextUV2ECS.EnsureCapacity(capacity);
+		while (mTextUV0DataCount < capacity)
 		{
-			mTMPUV0ECS.Add(new FastUITMPUV0Data
+			mTextUV0ECS.Add(new FastUITextUV0Data
 			{
 				mUV = default
 			});
-			++mTMPUV0DataCount;
+			++mTextUV0DataCount;
 		}
-		while (mTMPUV2DataCount < capacity)
+		while (mTextUV2DataCount < capacity)
 		{
-			mTMPUV2ECS.Add(new FastUITMPUV2Data
+			mTextUV2ECS.Add(new FastUITextUV2Data
 			{
 				mUV = default
 			});
-			++mTMPUV2DataCount;
+			++mTextUV2DataCount;
 		}
 	}
-	private void copyBaseUVToTMPData()
+	private void copyBaseUVToTextData()
 	{
-		if (mUVECS == null || mTMPUV0ECS == null || mTMPUV2ECS == null)
+		if (mUVECS == null || mTextUV0ECS == null || mTextUV2ECS == null)
 		{
 			return;
 		}
-		int count = Mathf.Min(mUVDataCount, mTMPUV0DataCount);
+		int count = Mathf.Min(mUVDataCount, mTextUV0DataCount);
 		var uvColumn = mUVECS.getUVColumn();
-		var tmpUV0Column = mTMPUV0ECS.getUVColumn();
-		var tmpUV2Column = mTMPUV2ECS.getUVColumn();
+		var tmpUV0Column = mTextUV0ECS.getUVColumn();
+		var tmpUV2Column = mTextUV2ECS.getUVColumn();
 		for (int i = 0; i < count; ++i)
 		{
 			Vector2 uv = uvColumn[i];

@@ -2,9 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
-using TMPro;
+using UnityEngine.TextCore.Text;
 using UnityEngine;
 using UnityEngine.Events;
+
+public abstract class FastInputValidator : ScriptableObject
+{
+	public abstract char Validate(ref string text, ref int pos, char ch);
+}
 
 public enum FastInputFieldContentType
 {
@@ -56,7 +61,7 @@ public class FastInputFieldEvent : UnityEvent
 [RequireComponent(typeof(RectTransform))]
 public class FastInputField : MonoBehaviour
 {
-	[SerializeField] protected TMP_FontAsset mFont;
+	[SerializeField] protected FontAsset mFont;
 	[SerializeField] protected string mText = string.Empty;
 	[SerializeField] protected string mPlaceholder = string.Empty;
 	[SerializeField] protected float mFontSize = 36.0f;
@@ -81,7 +86,7 @@ public class FastInputField : MonoBehaviour
 	[SerializeField] protected FastInputFieldCharacterValidation mCharacterValidation = FastInputFieldCharacterValidation.None;
 	[SerializeField] protected FastInputFieldLineType mLineType = FastInputFieldLineType.SingleLine;
 	[SerializeField] protected TouchScreenKeyboardType mKeyboardType = TouchScreenKeyboardType.Default;
-	[SerializeField] protected TMP_InputValidator mInputValidator;
+	[SerializeField] protected FastInputValidator mInputValidator;
 	[SerializeField] protected string mRegexValue = string.Empty;
 	[SerializeField] protected FastText mTextComponent;
 	[SerializeField] protected FastText mPlaceholderComponent;
@@ -204,7 +209,7 @@ public class FastInputField : MonoBehaviour
 			sFocusedInputField.deactivateInputField(submit);
 		}
 	}
-	public TMP_FontAsset getFont()
+	public FontAsset getFont()
 	{
 		return mFont;
 	}
@@ -432,7 +437,7 @@ public class FastInputField : MonoBehaviour
 		updateCompositionString();
 		updateCaretBlink();
 	}
-	public void setFont(TMP_FontAsset font)
+	public void setFont(FontAsset font)
 	{
 		if (mFont == font)
 		{
@@ -616,7 +621,7 @@ public class FastInputField : MonoBehaviour
 		mKeyboardType = keyboardType;
 		mContentType = FastInputFieldContentType.Custom;
 	}
-	public void setInputValidator(TMP_InputValidator inputValidator)
+	public void setInputValidator(FastInputValidator inputValidator)
 	{
 		mInputValidator = inputValidator;
 		mCharacterValidation = FastInputFieldCharacterValidation.CustomValidator;
@@ -968,11 +973,11 @@ public class FastInputField : MonoBehaviour
 			return false;
 		}
 		ensureHierarchy();
-		if (requireInsideViewport && !RectTransformUtility.RectangleContainsScreenPoint(mViewportRectTransform, screenPosition, camera))
+		if (requireInsideViewport && !FastUIRectUtility.rectangleContainsScreenPoint(mViewportRectTransform, screenPosition, camera))
 		{
 			return false;
 		}
-		if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(mTextRectTransform, screenPosition, camera, out Vector2 localPosition))
+		if (!FastUIRectUtility.screenPointToLocalPointInRectangle(mTextRectTransform, screenPosition, camera, out Vector2 localPosition))
 		{
 			return false;
 		}
@@ -1107,7 +1112,7 @@ public class FastInputField : MonoBehaviour
 	private bool defaultPointerContains(Vector2 screenPosition)
 	{
 		ensureHierarchy();
-		return RectTransformUtility.RectangleContainsScreenPoint(mRectTransform, screenPosition, mEventCamera);
+		return FastUIRectUtility.rectangleContainsScreenPoint(mRectTransform, screenPosition, mEventCamera);
 	}
 	private void processDefaultPointerInput()
 	{
@@ -2090,7 +2095,7 @@ public class FastInputField : MonoBehaviour
 		Rect caret = mTextComponent.getCaretLocalRect(getVisualCaretIndex(), mCaretWidth);
 		Vector3 worldPosition = mTextRectTransform.TransformPoint(new Vector3(caret.xMin, caret.yMin, 0.0f));
 		Camera camera = mEventCamera != null ? mEventCamera : Camera.main;
-		Vector2 screenPosition = RectTransformUtility.WorldToScreenPoint(camera, worldPosition);
+		Vector2 screenPosition = FastUIRectUtility.worldToScreenPoint(camera, worldPosition);
 		screenPosition.y = Screen.height - screenPosition.y;
 		try
 		{

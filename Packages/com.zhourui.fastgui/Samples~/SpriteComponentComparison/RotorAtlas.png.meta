@@ -1,0 +1,507 @@
+fileFormatVersion: 2
+guid: ad1a50e98f874707ae34dcc91ab83076
+TextureImporter:
+  internalIDToNameTable: []
+  externalObjects: {}
+  serializedVersion: 13
+  mipmaps:
+    mipMapMode: 0
+    enableMipMap: 0
+    sRGBTexture: 1
+    linearTexture: 0
+    fadeOut: 0
+    borderMipMap: 0
+    mipMapsPreserveCoverage: 0
+    alphaTestReferenceValue: 0.5
+    mipMapFadeDistanceStart: 1
+    mipMapFadeDistanceEnd: 3
+  bumpmap:
+    convertToNormalMap: 0
+    externalNormalMap: 0
+    heightScale: 0.25
+    normalMapFilter: 0
+    flipGreenChannel: 0
+  isReadable: 0
+  streamingMipmaps: 0
+  streamingMipmapsPriority: 0
+  vTOnly: 0
+  ignoreMipmapLimit: 0
+  grayScaleToAlpha: 0
+  generateCubemap: 6
+  cubemapConvolution: 0
+  seamlessCubemap: 0
+  textureFormat: 1
+  maxTextureSize: 2048
+  textureSettings:
+    serializedVersion: 2
+    filterMode: 0
+    aniso: 1
+    mipBias: 0
+    wrapU: 1
+    wrapV: 1
+    wrapW: 1
+  nPOTScale: 0
+  lightmap: 0
+  compressionQuality: 50
+  spriteMode: 2
+  spriteExtrude: 1
+  spriteMeshType: 0
+  alignment: 0
+  spritePivot: {x: 0.5, y: 0.5}
+  spritePixelsToUnits: 2
+  spriteBorder: {x: 0, y: 0, z: 0, w: 0}
+  spriteGenerateFallbackPhysicsShape: 1
+  alphaUsage: 1
+  alphaIsTransparency: 1
+  spriteTessellationDetail: -1
+  textureType: 8
+  textureShape: 1
+  singleChannelComponent: 0
+  flipbookRows: 1
+  flipbookColumns: 1
+  maxTextureSizeSet: 0
+  compressionQualitySet: 0
+  textureFormatSet: 0
+  ignorePngGamma: 0
+  applyGammaDecoding: 0
+  swizzle: 50462976
+  cookieLightType: 0
+  platformSettings:
+  - serializedVersion: 4
+    buildTarget: DefaultTexturePlatform
+    maxTextureSize: 512
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: Standalone
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: Android
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: WebGL
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: iOS
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  spriteSheet:
+    serializedVersion: 2
+    sprites:
+    - serializedVersion: 2
+      name: Rotor_0
+      rect:
+        serializedVersion: 2
+        x: 0
+        y: 0
+        width: 32
+        height: 32
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData:
+      outline: []
+      physicsShape:
+      - - {x: -5, y: 0}
+        - {x: -10, y: 1}
+        - {x: -13, y: -2}
+        - {x: -12, y: -7}
+        - {x: -6, y: -6}
+        - {x: -3, y: -3}
+        - {x: 2, y: -3}
+        - {x: 4, y: -8}
+        - {x: 8, y: -9}
+        - {x: 12, y: -6}
+        - {x: 8, y: -1}
+        - {x: 4, y: 0}
+        - {x: 2, y: 4}
+        - {x: 4, y: 8}
+        - {x: 4, y: 12}
+        - {x: -2, y: 14}
+        - {x: -4, y: 8}
+        - {x: -2, y: 4}
+      tessellationDetail: -1
+      bones: []
+      spriteID: 772ad0b4698a4484ae0d1664b28b36c0
+      internalID: 2131000
+      vertices: []
+      indices:
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Rotor_1
+      rect:
+        serializedVersion: 2
+        x: 32
+        y: 0
+        width: 32
+        height: 32
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData:
+      outline: []
+      physicsShape:
+      - - {x: -4, y: 3}
+        - {x: -7, y: 7}
+        - {x: -11, y: 7}
+        - {x: -14, y: 3}
+        - {x: -9, y: 0}
+        - {x: -5, y: 0}
+        - {x: -1, y: -4}
+        - {x: -3, y: -9}
+        - {x: -1, y: -12}
+        - {x: 4, y: -13}
+        - {x: 4, y: -6}
+        - {x: 2, y: -3}
+        - {x: 4, y: 2}
+        - {x: 9, y: 3}
+        - {x: 11, y: 6}
+        - {x: 9, y: 11}
+        - {x: 3, y: 8}
+        - {x: 1, y: 5}
+      tessellationDetail: -1
+      bones: []
+      spriteID: 340565eb5ddf458ba816dca1e084abaa
+      internalID: 2131002
+      vertices: []
+      indices:
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Rotor_2
+      rect:
+        serializedVersion: 2
+        x: 64
+        y: 0
+        width: 32
+        height: 32
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData:
+      outline: []
+      physicsShape:
+      - - {x: -1, y: 5}
+        - {x: 0, y: 10}
+        - {x: -3, y: 13}
+        - {x: -8, y: 12}
+        - {x: -7, y: 6}
+        - {x: -4, y: 3}
+        - {x: -4, y: -2}
+        - {x: -9, y: -4}
+        - {x: -10, y: -8}
+        - {x: -7, y: -12}
+        - {x: -2, y: -8}
+        - {x: -1, y: -4}
+        - {x: 4, y: -2}
+        - {x: 8, y: -4}
+        - {x: 12, y: -4}
+        - {x: 14, y: 2}
+        - {x: 8, y: 4}
+        - {x: 4, y: 2}
+      tessellationDetail: -1
+      bones: []
+      spriteID: acf8093a33c34d1d831ff158b2302c42
+      internalID: 2131004
+      vertices: []
+      indices:
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Rotor_3
+      rect:
+        serializedVersion: 2
+        x: 96
+        y: 0
+        width: 32
+        height: 32
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData:
+      outline: []
+      physicsShape:
+      - - {x: 2, y: 4}
+        - {x: 6, y: 7}
+        - {x: 6, y: 11}
+        - {x: 2, y: 14}
+        - {x: -1, y: 9}
+        - {x: -1, y: 5}
+        - {x: -5, y: 1}
+        - {x: -10, y: 3}
+        - {x: -13, y: 1}
+        - {x: -14, y: -4}
+        - {x: -7, y: -4}
+        - {x: -4, y: -2}
+        - {x: 1, y: -4}
+        - {x: 2, y: -9}
+        - {x: 5, y: -11}
+        - {x: 10, y: -9}
+        - {x: 7, y: -3}
+        - {x: 4, y: -1}
+      tessellationDetail: -1
+      bones: []
+      spriteID: 43d806c0768748e0b46a5895b12a7856
+      internalID: 2131006
+      vertices: []
+      indices:
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Rotor_4
+      rect:
+        serializedVersion: 2
+        x: 128
+        y: 0
+        width: 32
+        height: 32
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData:
+      outline: []
+      physicsShape:
+      - - {x: 4, y: 1}
+        - {x: 9, y: 0}
+        - {x: 12, y: 3}
+        - {x: 11, y: 8}
+        - {x: 5, y: 7}
+        - {x: 2, y: 4}
+        - {x: -3, y: 4}
+        - {x: -5, y: 9}
+        - {x: -9, y: 10}
+        - {x: -13, y: 7}
+        - {x: -9, y: 2}
+        - {x: -5, y: 1}
+        - {x: -2, y: -4}
+        - {x: -5, y: -8}
+        - {x: -4, y: -12}
+        - {x: 0, y: -14}
+        - {x: 2, y: -8}
+        - {x: 2, y: -4}
+      tessellationDetail: -1
+      bones: []
+      spriteID: ab5183d75fc6484597ac9abfd1aaa757
+      internalID: 2131008
+      vertices: []
+      indices:
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Rotor_5
+      rect:
+        serializedVersion: 2
+        x: 160
+        y: 0
+        width: 32
+        height: 32
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData:
+      outline: []
+      physicsShape:
+      - - {x: 3, y: -2}
+        - {x: 6, y: -6}
+        - {x: 10, y: -6}
+        - {x: 13, y: -2}
+        - {x: 8, y: 1}
+        - {x: 4, y: 1}
+        - {x: 0, y: 5}
+        - {x: 2, y: 10}
+        - {x: 0, y: 13}
+        - {x: -5, y: 14}
+        - {x: -5, y: 7}
+        - {x: -3, y: 4}
+        - {x: -5, y: -1}
+        - {x: -10, y: -2}
+        - {x: -12, y: -5}
+        - {x: -10, y: -10}
+        - {x: -4, y: -7}
+        - {x: -2, y: -4}
+      tessellationDetail: -1
+      bones: []
+      spriteID: 092d5041d72d40ac9e9167c6c20f653e
+      internalID: 2131010
+      vertices: []
+      indices:
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Rotor_6
+      rect:
+        serializedVersion: 2
+        x: 192
+        y: 0
+        width: 32
+        height: 32
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData:
+      outline: []
+      physicsShape:
+      - - {x: 0, y: -4}
+        - {x: -1, y: -9}
+        - {x: 2, y: -12}
+        - {x: 7, y: -11}
+        - {x: 6, y: -5}
+        - {x: 3, y: -2}
+        - {x: 3, y: 3}
+        - {x: 8, y: 5}
+        - {x: 9, y: 9}
+        - {x: 6, y: 13}
+        - {x: 1, y: 9}
+        - {x: 0, y: 5}
+        - {x: -4, y: 2}
+        - {x: -9, y: 5}
+        - {x: -12, y: 4}
+        - {x: -14, y: -1}
+        - {x: -8, y: -2}
+        - {x: -4, y: -2}
+      tessellationDetail: -1
+      bones: []
+      spriteID: 29fa32d36c6d4255ad303a604cf7ce7b
+      internalID: 2131012
+      vertices: []
+      indices:
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Rotor_7
+      rect:
+        serializedVersion: 2
+        x: 224
+        y: 0
+        width: 32
+        height: 32
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData:
+      outline: []
+      physicsShape:
+      - - {x: -3, y: -3}
+        - {x: -7, y: -6}
+        - {x: -7, y: -10}
+        - {x: -3, y: -13}
+        - {x: 0, y: -8}
+        - {x: 0, y: -4}
+        - {x: 4, y: 0}
+        - {x: 9, y: -2}
+        - {x: 12, y: 0}
+        - {x: 13, y: 5}
+        - {x: 6, y: 5}
+        - {x: 3, y: 3}
+        - {x: -2, y: 5}
+        - {x: -3, y: 10}
+        - {x: -6, y: 12}
+        - {x: -11, y: 10}
+        - {x: -8, y: 4}
+        - {x: -5, y: 2}
+      tessellationDetail: -1
+      bones: []
+      spriteID: 70a9ac2a39274e079278c5dcb095cef6
+      internalID: 2131014
+      vertices: []
+      indices:
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: Aperture
+      rect:
+        serializedVersion: 2
+        x: 0
+        y: 32
+        width: 64
+        height: 64
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData:
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 345f2d4a81c445bbb64871767e4e5add
+      internalID: 2131016
+      vertices: []
+      indices:
+      edges: []
+      weights: []
+    outline: []
+    customData:
+    physicsShape: []
+    bones: []
+    spriteID: afa71fd21330d9d42a5e76c4b7347730
+    internalID: 0
+    vertices: []
+    indices:
+    edges: []
+    weights: []
+    secondaryTextures: []
+    spriteCustomMetadata:
+      entries: []
+    nameFileIdTable:
+      Rotor_0: 2131000
+      Rotor_1: 2131002
+      Rotor_2: 2131004
+      Rotor_3: 2131006
+      Rotor_4: 2131008
+      Rotor_5: 2131010
+      Rotor_6: 2131012
+      Rotor_7: 2131014
+      Aperture: 2131016
+  mipmapLimitGroupName:
+  pSDRemoveMatte: 0
+  userData:
+  assetBundleName:
+  assetBundleVariant:

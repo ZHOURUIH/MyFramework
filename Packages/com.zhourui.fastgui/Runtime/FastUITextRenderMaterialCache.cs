@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // FastText纯SDF文字的GPU轻量Material缓存。
-// 仅对没有Outline/Underlay/Glow等额外效果的标准TMP SDF材质启用FastUI/TMP SDF；
+// 仅对没有Outline/Underlay/Glow等额外效果的标准SDF材质启用FastGUI/SDF；
 // 其他材质保持原Shader，确保自定义文字效果和已有项目行为不被性能快路径改变。
 public static class FastUITextRenderMaterialCache
 {
@@ -47,6 +47,7 @@ public static class FastUITextRenderMaterialCache
 	private static readonly int OUTLINE_WIDTH_ID = Shader.PropertyToID("_OutlineWidth");
 	private static readonly int OUTLINE_SOFTNESS_ID = Shader.PropertyToID("_OutlineSoftness");
 	private static readonly int WEIGHT_NORMAL_ID = Shader.PropertyToID("_WeightNormal");
+	private static readonly int WEIGHT_BOLD_ID = Shader.PropertyToID("_WeightBold");
 	private static readonly int SCALE_RATIO_A_ID = Shader.PropertyToID("_ScaleRatioA");
 	private static readonly int GRADIENT_SCALE_ID = Shader.PropertyToID("_GradientScale");
 	private static readonly int FACE_TEX_ID = Shader.PropertyToID("_FaceTex");
@@ -159,7 +160,7 @@ public static class FastUITextRenderMaterialCache
 	}
 	public static bool isCompatibilityMaterial(Material material)
 	{
-		return material != null && material.shader != null && material.shader.name == "FastUI/TMP SDF";
+		return material != null && material.shader != null && material.shader.name == "FastGUI/SDF";
 	}
 	public static int getCachedMaterialCount()
 	{
@@ -177,7 +178,7 @@ public static class FastUITextRenderMaterialCache
 			return false;
 		}
 		string shaderName = source.shader.name;
-		if (shaderName != "TextMeshPro/Distance Field" && shaderName != "TextMeshPro/Mobile/Distance Field")
+		if (shaderName != "Hidden/TextCore/Distance Field" && shaderName != "Hidden/TextCore/Distance Field SSD")
 		{
 			mUnsupportedSourceIDs.Add(sourceID);
 			return false;
@@ -192,14 +193,14 @@ public static class FastUITextRenderMaterialCache
 				{
 					continue;
 				}
-				// Underlay / Glow / Bevel and other TMP feature variants still need
+				// Underlay / Glow / Bevel and other Text feature variants still need
 				// their dedicated FastUI implementation before they can use this shader.
 				mUnsupportedSourceIDs.Add(sourceID);
 				return false;
 			}
 		}
-		// Standard TMP Outline presets use only scalar/color properties and are now
-		// supported by FastUI/TMP SDF. Texture-driven face/outline effects remain unsupported.
+		// Standard text outline presets use only scalar/color properties and are now
+		// supported by FastGUI/SDF. Texture-driven face/outline effects remain unsupported.
 		if (hasTexture(source, FACE_TEX_ID) || hasTexture(source, OUTLINE_TEX_ID))
 		{
 			mUnsupportedSourceIDs.Add(sourceID);
@@ -218,15 +219,15 @@ public static class FastUITextRenderMaterialCache
 		{
 			return mShader;
 		}
-		mShader = Resources.Load<Shader>("FastUITMPSDF");
+		mShader = Resources.Load<Shader>("FastGUISDF");
 		if (mShader == null)
 		{
-			mShader = Shader.Find("FastUI/TMP SDF");
+			mShader = Shader.Find("FastGUI/SDF");
 		}
 		if (mShader == null && !mShaderErrorLogged)
 		{
 			mShaderErrorLogged = true;
-			Debug.LogError("[FastUI] 找不到FastUITMPSDF.shader,FastText将回退源Material.");
+			Debug.LogError("[FastUI] 找不到FastGUI SDF shader,FastText将回退源Material.");
 		}
 		return mShader;
 	}
@@ -246,8 +247,11 @@ public static class FastUITextRenderMaterialCache
 		copyFloat(source, target, OUTLINE_WIDTH_ID);
 		copyFloat(source, target, OUTLINE_SOFTNESS_ID);
 		copyFloat(source, target, WEIGHT_NORMAL_ID);
+		copyFloat(source, target, WEIGHT_BOLD_ID);
 		copyFloat(source, target, SCALE_RATIO_A_ID);
 		copyFloat(source, target, GRADIENT_SCALE_ID);
+		if (source.IsKeywordEnabled("OUTLINE_ON")) { target.EnableKeyword("OUTLINE_ON"); }
+		else { target.DisableKeyword("OUTLINE_ON"); }
 	}
 	private static void copyFloat(Material source, Material target, int id)
 	{

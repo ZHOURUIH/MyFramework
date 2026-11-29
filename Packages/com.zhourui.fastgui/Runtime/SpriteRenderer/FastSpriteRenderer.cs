@@ -14,6 +14,7 @@ public enum FastSpriteTransformTrackingMode
 // The public properties intentionally mirror SpriteRenderer where practical.
 [ExecuteAlways]
 [DisallowMultipleComponent]
+[AddComponentMenu("FastGUI/Sprites/Fast Sprite Renderer")]
 public sealed class FastSpriteRenderer : MonoBehaviour
 {
 	[SerializeField] private Sprite mSprite;
@@ -26,6 +27,7 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 	[SerializeField] private SpriteTileMode mTileMode = SpriteTileMode.Continuous;
 	[SerializeField, Range(0.0f, 1.0f)] private float mAdaptiveModeThreshold = 0.5f;
 	[SerializeField] private SpriteMaskInteraction mMaskInteraction = SpriteMaskInteraction.None;
+	[SerializeField] private FastSpriteMaskChannel mMaskChannel;
 	[SerializeField] private SpriteSortPoint mSpriteSortPoint = SpriteSortPoint.Center;
 	[SerializeField] private int mSortingLayerID;
 	[SerializeField] private int mSortingOrder;
@@ -74,6 +76,8 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 	[NonSerialized] private int mSimpleMeshAssetID;
 
 	private Action<FastSpriteRenderer> mSpriteChanged;
+	private Sprite mLastReportedSprite;
+	internal event Action shapeChanged;
 
 	public Sprite sprite
 	{
@@ -136,6 +140,19 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 	{
 		get => mSpriteSortPoint;
 		set => setSpriteSortPoint(value);
+	}
+	public FastSpriteMaskChannel maskChannel
+	{
+		get => mMaskChannel;
+		set
+		{
+			if (mMaskChannel == value) { return; }
+			mMaskChannel = value;
+			if (mMaskInteraction != SpriteMaskInteraction.None)
+			{
+				markDirty(FastSpriteDirtyFlags.Batch);
+			}
+		}
 	}
 	public int sortingLayerID
 	{
@@ -319,9 +336,12 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 	}
 	public void refreshAll()
 	{
+		mSimpleMeshInfoCacheValid = false;
+		mSimpleMeshQuadCacheValid = false;
 		invalidateSortValueCache();
 		invalidateLocalSortPointCache();
 		markDirty(FastSpriteDirtyFlags.All);
+		notifySpriteChanged();
 	}
 
 	private void ensureSimpleMeshInfoCached()
@@ -436,7 +456,7 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 				{
 					markDirty(FastSpriteDirtyFlags.Vertex);
 				}
-				mSpriteChanged?.Invoke(this);
+				notifySpriteChanged();
 				return;
 			}
 
@@ -505,7 +525,7 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 				flags |= FastSpriteDirtyFlags.Sorting;
 			}
 			markDirty(flags);
-			mSpriteChanged?.Invoke(this);
+			notifySpriteChanged();
 			return;
 		}
 
@@ -553,7 +573,17 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 			flags |= FastSpriteDirtyFlags.Batch;
 		}
 		markDirty(flags);
-		mSpriteChanged?.Invoke(this);
+		notifySpriteChanged();
+	}
+
+	private void notifySpriteChanged()
+	{
+		shapeChanged?.Invoke();
+		if (mSpriteChanged != null && !ReferenceEquals(mLastReportedSprite, mSprite))
+		{
+			mLastReportedSprite = mSprite;
+			mSpriteChanged(this);
+		}
 	}
 
 	public void setColor(Color value)
@@ -580,6 +610,7 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 			flags |= FastSpriteDirtyFlags.Sorting;
 		}
 		markDirty(flags);
+		shapeChanged?.Invoke();
 	}
 
 	public void setFlipY(bool value)
@@ -596,6 +627,7 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 			flags |= FastSpriteDirtyFlags.Sorting;
 		}
 		markDirty(flags);
+		shapeChanged?.Invoke();
 	}
 
 	public void setMaterial(Material value)
@@ -624,6 +656,7 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 			flags |= FastSpriteDirtyFlags.Sorting;
 		}
 		markDirty(flags);
+		shapeChanged?.Invoke();
 	}
 
 	public void setSize(Vector2 value)
@@ -635,11 +668,16 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 			return;
 		}
 		mSize = value;
+		if (mDrawMode == SpriteDrawMode.Simple)
+		{
+			return;
+		}
 		// Tiled can change quad count when size changes. Sliced keeps a stable topology,
 		// but using Topology here keeps the first implementation correct for all modes.
 		markDirty(mDrawMode == SpriteDrawMode.Tiled
 			? FastSpriteDirtyFlags.Topology | FastSpriteDirtyFlags.Geometry
 			: FastSpriteDirtyFlags.Geometry);
+		shapeChanged?.Invoke();
 	}
 
 	public void setTileMode(SpriteTileMode value)
@@ -676,7 +714,6 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 			return;
 		}
 		mMaskInteraction = value;
-		// SpriteMask rendering is not implemented; retain the value for API/serialization compatibility.
 		markDirty(FastSpriteDirtyFlags.Batch);
 	}
 
@@ -729,12 +766,14 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 
 	public void RegisterSpriteChangeCallback(Action<FastSpriteRenderer> callback)
 	{
+		if (mSpriteChanged == null) { mLastReportedSprite = mSprite; }
 		mSpriteChanged += callback;
 	}
 
 	public void UnregisterSpriteChangeCallback(Action<FastSpriteRenderer> callback)
 	{
 		mSpriteChanged -= callback;
+		if (mSpriteChanged == null) { mLastReportedSprite = null; }
 	}
 
 	internal void markDirty(FastSpriteDirtyFlags flags)
@@ -1075,6 +1114,12 @@ public sealed class FastSpriteRenderer : MonoBehaviour
 	private void OnTransformParentChanged()
 	{
 		refreshSortGroupBinding();
+	}
+
+	private void OnDidApplyAnimationProperties()
+	{
+		refreshAll();
+		mSortGroup?.notifyChildOrderDirty();
 	}
 
 	private void OnValidate()

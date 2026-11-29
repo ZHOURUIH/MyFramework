@@ -3,7 +3,6 @@
     "rootNamespace": "",
     "references": [
         "EasyECS.Runtime",
-        "Unity.TextMeshPro",
         "Unity.Burst"
     ],
     "includePlatforms": [],
