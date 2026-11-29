@@ -66,8 +66,11 @@ public class PrefabPoolManager : FrameSystem
 			// 找到对应的PrefabPool将其销毁
 			if (obj is GameObject && mPrefabPoolList.getMainList().find((key, value) => value.getPrefab() == obj, out var item))
 			{
-				UN_CLASS(item.Value);
+				PrefabPool pool = item.Value;
+				pool.getInuseList().For(instance => mInstanceList.Remove(instance.getObject()));
+				pool.getUnuseList().For(instance => mInstanceList.Remove(instance.getObject()));
 				mPrefabPoolList.remove(item.Key);
+				UN_CLASS(ref pool);
 			}
 		});
 	}
