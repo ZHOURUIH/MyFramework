@@ -391,9 +391,21 @@ public static class AssetBundleInfoTest
     {
         var info = new AssetBundleInfo("bundle");
         info.setLoadState(LOAD_STATE.WAIT_FOR_LOAD);
-        // 无法创建真实的 AssetBundle，验证不崩溃
-        info.notifyAssetBundleAsyncLoaded(null);
-        info.destroy();
+        var startupCallback = FrameCrossParam.mHotFixStartupError;
+        string failure = null;
+        try
+        {
+            FrameCrossParam.mHotFixStartupError = detail => failure = detail;
+            const string reason = "模拟加载失败";
+            info.notifyAssetBundleAsyncLoaded(null, reason);
+            assertEqual(info.getBundleFileName() + "\n" + reason, failure, "异步加载失败应通知回调");
+            assertEqual(LOAD_STATE.NONE, info.getLoadState(), "异步加载失败后恢复空闲状态");
+        }
+        finally
+        {
+            FrameCrossParam.mHotFixStartupError = startupCallback;
+            info.destroy();
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════════
