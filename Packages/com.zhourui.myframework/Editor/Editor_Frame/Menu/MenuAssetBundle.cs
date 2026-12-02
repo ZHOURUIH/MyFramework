@@ -384,10 +384,14 @@ public class MenuAssetBundle
 		}
 
 		string fileName = file.rightToLeft();
-		string bundleName = generateFileAssetBundleName(fileName, forceSingle);
+		bool atlasSource = fileName.endWith(".png", false) && isUnpackPath(fileName, FrameEditorSettings.getInstance().AtlasSourceFolder);
+		string bundleName = atlasSource ? EMPTY : generateFileAssetBundleName(fileName, forceSingle);
 		if (bundleName.isEmpty())
 		{
-			importer.SetAssetBundleNameAndVariant(null, null);
+			if (!importer.assetBundleName.isEmpty() || !importer.assetBundleVariant.isEmpty())
+			{
+				importer.SetAssetBundleNameAndVariant(null, null);
+			}
 			return EMPTY;
 		}
 		if (importer.assetBundleName != bundleName)

@@ -12,6 +12,8 @@ public class FrameEditorSettings : ScriptableObject
     public List<string> KeepFolder = new() { "Version" };
     [Tooltip("不需要打包AssetBundle的目录,GameResources下的目录,带相对路径,且如果前缀符合,也会认为是不打包的目录,已经打包图集,并且没有被引用的图片也不打包AB")]
     public List<string> UnpackFolder = new();
+    [Tooltip("只将 SpriteAtlas 打包的目录。目录相对于 GameResources，同目录和子目录中的 PNG 仅用作图集源图。")]
+    public List<string> AtlasSourceFolder = new();
     [Tooltip("强制为每个文件单独打AssetBundle的目录,GameResources下的目录,带相对路径")]
     public List<string> ForceSingleFolder = new();
     [Tooltip("检测所有代码时需要忽略的目录")]

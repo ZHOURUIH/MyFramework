@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+﻿using System.IO;
 using UnityEngine;
 using UnityEditor;
 using UnityEngine.U2D;
@@ -18,43 +18,59 @@ public class AssetsImport : AssetPostprocessor
 		{
 			return;
 		}
-		// 检查是否有文件名带中文的空格
-		foreach (string fullPath in findFilesNonAlloc(F_GAME_RESOURCES_PATH))
+		foreach (string path in importedAsset)
 		{
-			if (fullPath.Contains('　'))
+			checkChangedAsset(path);
+		}
+		foreach (string path in movedAssets)
+		{
+			checkChangedAsset(path);
+			if (path.startWith(P_GAME_RESOURCES_PATH) && AssetDatabase.IsValidFolder(path))
 			{
-				Debug.LogError("文件名带中文的空格,可能会引起打包报错,file:" + fullPath);
+				foreach (string file in findFilesNonAlloc(projectPathToFullPath(path)))
+				{
+					if (!file.endWith(".meta"))
+					{
+						checkChangedAsset(fullPathToProjectPath(file));
+					}
+				}
 			}
 		}
-
-		// 检查是否有场景目录中的文件夹名与场景文件名相同
-		List<string> tempList = new();
-		foreach (string sceneFullPath in findFilesNonAlloc(F_GAME_RESOURCES_PATH, ".unity"))
+	}
+	private static void checkChangedAsset(string path)
+	{
+		if (!path.startWith(P_GAME_RESOURCES_PATH))
 		{
-			tempList.Clear();
-			findFolders(getFilePath(sceneFullPath), tempList, null, false);
-			if (tempList.Contains(removeSuffix(sceneFullPath)))
-			{
-				Debug.LogError("场景文件所在目录中有文件夹与场景重名,会导致打包失败,场景:" + sceneFullPath, loadAsset(fullPathToProjectPath(sceneFullPath)));
-			}
+			return;
+		}
+		if (path.Contains('　'))
+		{
+			Debug.LogError("文件名带中文的空格,可能会引起打包报错,file:" + path);
 		}
 
-		foreach (string fullPath in findFilesNonAlloc(F_GAME_RESOURCES_PATH, SPRITE_ATLAS_SUFFIX))
+		bool isScene = path.endWith(".unity", false);
+		string scene = isScene ? path : path + ".unity";
+		if (isScene ? AssetDatabase.IsValidFolder(removeSuffix(scene)) : AssetDatabase.IsValidFolder(path) && File.Exists(scene))
 		{
-			var atlas = loadAsset<SpriteAtlas>(fullPath);
-			if (atlas == null)
-			{
-				continue;
-			}
-			SpriteAtlasPackingSettings settings = atlas.GetPackingSettings();
-			if (settings.enableRotation)
-			{
-				Debug.LogError("SpriteAtlas不应该启用enableRotation:" + fullPathToProjectPath(fullPath) + ",如果已经确认正确,则可以忽略", atlas);
-			}
-			if (settings.enableTightPacking)
-			{
-				Debug.LogError("SpriteAtlas不应该启用enableTightPacking:" + fullPathToProjectPath(fullPath) + ",如果已经确认正确,则可以忽略", atlas);
-			}
+			Debug.LogError("场景文件所在目录中有文件夹与场景重名,会导致打包失败,场景:" + scene, loadAsset(scene));
+		}
+		if (!path.endWith(SPRITE_ATLAS_SUFFIX, false))
+		{
+			return;
+		}
+		var atlas = loadAsset<SpriteAtlas>(path);
+		if (atlas == null)
+		{
+			return;
+		}
+		SpriteAtlasPackingSettings settings = atlas.GetPackingSettings();
+		if (settings.enableRotation)
+		{
+			Debug.LogError("SpriteAtlas不应该启用enableRotation:" + path + ",如果已经确认正确,则可以忽略", atlas);
+		}
+		if (settings.enableTightPacking)
+		{
+			Debug.LogError("SpriteAtlas不应该启用enableTightPacking:" + path + ",如果已经确认正确,则可以忽略", atlas);
 		}
 	}
 	// 图片的导入
