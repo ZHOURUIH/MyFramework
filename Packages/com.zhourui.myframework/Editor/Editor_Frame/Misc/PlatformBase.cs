@@ -219,6 +219,15 @@ public abstract class PlatformBase
 			return false;
 		}
 
+		foreach (string directory in config.Directories)
+		{
+			if (!Directory.Exists(F_GAME_RESOURCES_PATH + directory))
+			{
+				logError("DynamicDownloadList 需要填写 GameResources 下的文件夹，当前配置项 " + directory);
+				return false;
+			}
+		}
+
 		bundles = resolveDynamicDownloadBundles(path, normalized.Directories);
 		if (bundles == null)
 		{
@@ -229,10 +238,10 @@ public abstract class PlatformBase
 		writeTxtFile(path + DYNAMIC_DOWNLOAD_LIST, JsonUtility.ToJson(normalized));
 		return true;
 	}
-	private List<string> resolveDynamicDownloadBundles(string path, List<string> assetPaths)
+	private List<string> resolveDynamicDownloadBundles(string path, List<string> directories)
 	{
 		List<string> result = new();
-		if (assetPaths.Count == 0)
+		if (directories.Count == 0)
 		{
 			return result;
 		}
@@ -241,7 +250,7 @@ public abstract class PlatformBase
 		{
 			return null;
 		}
-		HashSet<string> selectedPaths = new(assetPaths.ConvertAll(asset => asset.TrimEnd('/')), StringComparer.OrdinalIgnoreCase);
+		HashSet<string> selectedDirectories = new(directories.ConvertAll(directory => directory.TrimEnd('/')), StringComparer.OrdinalIgnoreCase);
 		HashSet<string> selectedBundles = new(StringComparer.OrdinalIgnoreCase);
 		SerializerRead reader = new();
 		reader.init(index);
@@ -257,7 +266,7 @@ public abstract class PlatformBase
 			{
 				return null;
 			}
-			if (selectedPaths.Contains(bundle) || assets.Exists(asset => matchesDynamicAssetPath(asset, selectedPaths)))
+			if (assets.Exists(asset => matchesDynamicDirectory(asset, selectedDirectories)))
 			{
 				selectedBundles.Add(bundle);
 			}
@@ -265,7 +274,7 @@ public abstract class PlatformBase
 		foreach (string file in findFilesNonAlloc(path, ASSET_BUNDLE_SUFFIX))
 		{
 			string relative = file.removeStart(path);
-			if (selectedBundles.Contains(relative) || selectedPaths.Contains(relative) ||
+			if (selectedBundles.Contains(relative) ||
 				(mTarget == BuildTarget.WebGL && selectedBundles.Contains(removeAssetBundleHash(relative))))
 			{
 				result.Add(relative);
@@ -274,12 +283,11 @@ public abstract class PlatformBase
 		result.Sort(StringComparer.Ordinal);
 		return result;
 	}
-	private static bool matchesDynamicAssetPath(string asset, HashSet<string> paths)
+	private static bool matchesDynamicDirectory(string asset, HashSet<string> directories)
 	{
-		if (paths.Contains(asset)) return true;
 		for (int slash = asset.LastIndexOf('/'); slash > 0; slash = asset.LastIndexOf('/', slash - 1))
 		{
-			if (paths.Contains(asset[..slash])) return true;
+			if (directories.Contains(asset[..slash])) return true;
 		}
 		return false;
 	}
