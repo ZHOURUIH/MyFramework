@@ -192,29 +192,105 @@ public abstract class PlatformBase
 	}
 	public bool writeFileList(string path, bool includeDynamicAssets = true)
 	{
-		if (!writeDynamicDownloadList(path))
+		if (!writeDynamicDownloadList(path, out List<string> bundles))
 		{
 			return false;
 		}
-		string content = generateResourceFileList(path, includeDynamicAssets ? null : FrameSettings.getDynamicDownloadList());
+		string content = generateResourceFileList(path, null, includeDynamicAssets ? null : bundles);
 		writeTxtFile(path + FILE_LIST, content);
 		return true;
 	}
 	public bool writeDynamicDownloadList(string path)
 	{
+		return writeDynamicDownloadList(path, out _);
+	}
+	private bool writeDynamicDownloadList(string path, out List<string> bundles)
+	{
+		bundles = null;
 		string version = openTxtFile(path + VERSION, false)?.Trim();
 		DynamicDownloadConfig config = new()
 		{
 			Version = version,
-			Directories = new List<string>(FrameSettings.getDynamicDownloadList()),
+			Directories = FrameSettings.getDynamicDownloadList().ConvertAll(asset => asset?.rightToLeft()),
 		};
 		if (!DynamicDownloadConfig.tryParse(JsonUtility.ToJson(config), version, out DynamicDownloadConfig normalized))
 		{
 			logError("动态下载列表或资源版本无效,请检查FrameSettings和Version:" + path);
 			return false;
 		}
+
+		bundles = resolveDynamicDownloadBundles(path, normalized.Directories);
+		if (bundles == null)
+		{
+			logError("无法读取动态下载所需的资源包索引:" + path + STREAMING_ASSET_FILE);
+			return false;
+		}
+		normalized.Directories = bundles;
 		writeTxtFile(path + DYNAMIC_DOWNLOAD_LIST, JsonUtility.ToJson(normalized));
 		return true;
+	}
+	private List<string> resolveDynamicDownloadBundles(string path, List<string> assetPaths)
+	{
+		List<string> result = new();
+		if (assetPaths.Count == 0)
+		{
+			return result;
+		}
+		byte[] index = openFile(path + STREAMING_ASSET_FILE, false);
+		if (index.isEmpty())
+		{
+			return null;
+		}
+		HashSet<string> selectedPaths = new(assetPaths.ConvertAll(asset => asset.TrimEnd('/')), StringComparer.OrdinalIgnoreCase);
+		HashSet<string> selectedBundles = new(StringComparer.OrdinalIgnoreCase);
+		SerializerRead reader = new();
+		reader.init(index);
+		if (!reader.read(out int bundleCount) || bundleCount < 0)
+		{
+			return null;
+		}
+		List<string> assets = new();
+		List<string> dependencies = new();
+		for (int i = 0; i < bundleCount; ++i)
+		{
+			if (!reader.readString(out string bundle) || !reader.readList(assets) || !reader.readList(dependencies))
+			{
+				return null;
+			}
+			if (selectedPaths.Contains(bundle) || assets.Exists(asset => matchesDynamicAssetPath(asset, selectedPaths)))
+			{
+				selectedBundles.Add(bundle);
+			}
+		}
+		foreach (string file in findFilesNonAlloc(path, ASSET_BUNDLE_SUFFIX))
+		{
+			string relative = file.removeStart(path);
+			if (selectedBundles.Contains(relative) || selectedPaths.Contains(relative) ||
+				(mTarget == BuildTarget.WebGL && selectedBundles.Contains(removeAssetBundleHash(relative))))
+			{
+				result.Add(relative);
+			}
+		}
+		result.Sort(StringComparer.Ordinal);
+		return result;
+	}
+	private static bool matchesDynamicAssetPath(string asset, HashSet<string> paths)
+	{
+		if (paths.Contains(asset)) return true;
+		for (int slash = asset.LastIndexOf('/'); slash > 0; slash = asset.LastIndexOf('/', slash - 1))
+		{
+			if (paths.Contains(asset[..slash])) return true;
+		}
+		return false;
+	}
+	private static string removeAssetBundleHash(string bundle)
+	{
+		int hashStart = bundle.Length - ASSET_BUNDLE_SUFFIX.Length - 33;
+		if (hashStart > 0 && bundle[hashStart] == '_' && Guid.TryParseExact(bundle.Substring(hashStart + 1, 32), "N", out _))
+		{
+			return bundle[..hashStart] + ASSET_BUNDLE_SUFFIX;
+		}
+		return bundle;
 	}
 	// 检查所有的热更dll,以及AOT的dll是否都存在
 	public List<string> getRequiredAOTAssemblies()
@@ -570,10 +646,18 @@ public abstract class PlatformBase
 	protected virtual string getBuildTimePlatformDefineInternal() { return ""; }
 	protected string generateResourceFileList(string path, List<string> ignorePath)
 	{
+		return generateResourceFileList(path, ignorePath, null);
+	}
+	private string generateResourceFileList(string path, List<string> ignorePath, List<string> ignoreBundles)
+	{
 		List<string> ignoreFiles = mIgnoreFile == null ? new() : new(mIgnoreFile);
 		ignoreFiles.addUnique(VERSION);
 		ignoreFiles.addUnique(FILE_LIST);
 		ignoreFiles.addUnique(DYNAMIC_DOWNLOAD_LIST);
+		if (ignoreBundles != null)
+		{
+			ignoreFiles.AddRange(ignoreBundles);
+		}
 		return generateFileList(path, ignoreFiles, ignorePath);
 	}
 	protected void updateEditVersionNumber()
@@ -670,6 +754,7 @@ public abstract class PlatformBase
 		deleteFile(removeEndSlash(INSTALL_TIME_TEMP_PATH) + ".meta");
 		createDir(BUILD_TEMP_PATH);
 		createDir(INSTALL_TIME_TEMP_PATH);
+		HashSet<string> dynamicBundles = getPackedDynamicBundles();
 		foreach (string file in findFilesNonAlloc(F_STREAMING_ASSETS_PATH))
 		{
 			BACKUP_TARGET backupDest = BACKUP_TARGET.BUILD_TEMP;
@@ -680,7 +765,7 @@ public abstract class PlatformBase
 				{
 					// meta和manifest文件不打进包里,所以备份到临时目录
 					// 动态下载的文件备份到BuildTemp,其他的备份到InstallTimeTemp
-					if (file.endWith(".meta", false) || file.endWith(".manifest", false) || isDynamicDownloadAsset(file))
+					if (file.endWith(".meta", false) || file.endWith(".manifest", false) || isDynamicDownloadAsset(file, dynamicBundles))
 					{
 						backupDest = BACKUP_TARGET.BUILD_TEMP;
 					}
@@ -697,7 +782,7 @@ public abstract class PlatformBase
 				// 启用热更时,动态下载的文件备份到临时目录,其他不进行备份
 				else if (mEnableHotFix)
 				{
-					if (isDynamicDownloadAsset(file))
+					if (isDynamicDownloadAsset(file, dynamicBundles))
 					{
 						backupDest = BACKUP_TARGET.BUILD_TEMP;
 					}
@@ -726,7 +811,8 @@ public abstract class PlatformBase
 		// GooglePlay平台的包需要在InstallTime备份目录中去重新计算文件列表
 		if (mGooglePlay)
 		{
-			writeFileList(INSTALL_TIME_TEMP_PATH + mName + "/");
+			string path = INSTALL_TIME_TEMP_PATH + mName + "/";
+			writeTxtFile(path + FILE_LIST, generateResourceFileList(path, null));
 		}
 	}
 	protected virtual void recoverAssets()
@@ -747,7 +833,19 @@ public abstract class PlatformBase
 	}
 	protected bool isDynamicDownloadAsset(string fullPath)
 	{
-		return FrameSettings.getDynamicDownloadList().contains(notPackFile => fullPath.startWith(mAssetBundleFullPath + notPackFile.ToLower()));
+		return isDynamicDownloadAsset(fullPath, getPackedDynamicBundles());
+	}
+	private bool isDynamicDownloadAsset(string fullPath, HashSet<string> bundles)
+	{
+		string relative = fullPath.removeStart(mAssetBundleFullPath);
+		return bundles.Contains(relative) || (relative.endWith(".meta", false) && bundles.Contains(relative[..^5]));
+	}
+	private HashSet<string> getPackedDynamicBundles()
+	{
+		string version = openTxtFile(mAssetBundleFullPath + VERSION, false)?.Trim();
+		string json = openTxtFile(mAssetBundleFullPath + DYNAMIC_DOWNLOAD_LIST, false);
+		return DynamicDownloadConfig.tryParse(json, version, out DynamicDownloadConfig config)
+			? new(config.Directories, StringComparer.OrdinalIgnoreCase) : new();
 	}
 	protected bool doDelete(List<string> deleteList, string remotePath, string displayTitle)
 	{
