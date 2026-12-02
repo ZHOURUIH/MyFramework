@@ -21,11 +21,6 @@ public class MenuAssetBundle
 	{
 		packAssetBundle(getBuildTarget(), F_ASSET_BUNDLE_PATH, true);
 	}
-	[MenuItem(MENU_NAME + "全量重建AssetBundle", false, 0)]
-	public static void rebuildAssetBundleMenu()
-	{
-		packAssetBundle(getBuildTarget(), F_ASSET_BUNDLE_PATH, true, true);
-	}
 	[MenuItem(MENU_NAME + "刷新AssetBundle名字", false, 1)]
 	public static void refreshAllAssetBundleName()
 	{
