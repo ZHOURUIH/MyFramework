@@ -21,6 +21,11 @@ public class MenuAssetBundle
 	{
 		packAssetBundle(getBuildTarget(), F_ASSET_BUNDLE_PATH, true);
 	}
+	[MenuItem(MENU_NAME + "全量重建AssetBundle", false, 0)]
+	public static void rebuildAssetBundleMenu()
+	{
+		packAssetBundle(getBuildTarget(), F_ASSET_BUNDLE_PATH, true, true);
+	}
 	[MenuItem(MENU_NAME + "刷新AssetBundle名字", false, 1)]
 	public static void refreshAllAssetBundleName()
 	{
@@ -81,68 +86,141 @@ public class MenuAssetBundle
         window.Show();
     }
     //------------------------------------------------------------------------------------------------------------------------------
-    public static bool packAssetBundle(BuildTarget target, string outputPath, bool showMessageBox)
+	public static bool packAssetBundle(BuildTarget target, string outputPath, bool showMessageBox)
+	{
+		return packAssetBundle(target, outputPath, showMessageBox, false);
+	}
+	public static bool packAssetBundle(BuildTarget target, string outputPath, bool showMessageBox, bool forceRebuild)
 	{
 		Debug.Log("打包全部AssetBundle");
 		mIsPackingAssetBundle = true;
-		bool result = false;
-		do
+		try
 		{
 			if (!generateAltasPathConfig())
 			{
-				break;
+				return false;
 			}
 			DateTime time0 = DateTime.Now;
-			// 清理输出目录
-			createOrClearOutPath(outputPath);
-			// 清理不打包的AssetBundle名
 			clearUnPackAssetBundleName(findFilesNonAlloc(F_GAME_RESOURCES_PATH), FrameEditorSettings.getInstance().UnpackFolder);
-			// 设置bunderName
-			// key为AssetBundle名,带Resources下相对路径,带后缀,Value是该AssetBundle中包含的所有Asset
 			Dictionary<string, BuildAssetBundleInfo> assetBundleMap = doRefreshAllAssetBundleName();
-			// 打包
-			// 使用LZMA压缩,并且不写入资源类型信息
-			var option = BuildAssetBundleOptions.StrictMode;
-			option |= BuildAssetBundleOptions.ChunkBasedCompression;
+			var option = BuildAssetBundleOptions.StrictMode | BuildAssetBundleOptions.ChunkBasedCompression;
 #if WEIXINMINIGAME
-			// 微信的AssetBundle需要添加hash
 			option |= BuildAssetBundleOptions.AppendHashToAssetBundleName;
 #endif
-			if (BuildPipeline.BuildAssetBundles(outputPath, option, target) == null)
+			DirectoryInfo output = new(outputPath);
+			// 保留 AB 和 manifest 供 Unity 增量构建，避免把 manifest 放进发布目录。
+			string cachePath = $"Library/AssetBundleBuild/{Application.unityVersion}/{target}/{(int)option}/{output.Name}/";
+			Directory.CreateDirectory(cachePath);
+			if (forceRebuild)
 			{
-				break;
+				option |= BuildAssetBundleOptions.ForceRebuildAssetBundle;
 			}
-			AssetDatabase.Refresh();
-			// 检查资源是否有互相依赖的问题,然后构建依赖关系
-			if (!loadAndReadAssetBundleManifest(outputPath, assetBundleMap, null, showMessageBox, true))
+			var manifest = BuildPipeline.BuildAssetBundles(cachePath, option, target);
+			if (manifest == null || !loadAndReadAssetBundleManifest(cachePath, assetBundleMap, null, showMessageBox, true))
 			{
-				break;
+				return false;
 			}
 
-			// 生成配置文件
+			output.Create();
+			HashSet<string> outputEntries = new() { output.Name, STREAMING_ASSET_FILE };
+			bool changed = copyChangedBundle(cachePath, output.FullName, output.Name);
+			foreach (string bundle in manifest.GetAllAssetBundles())
+			{
+				string relative = bundle.rightToLeft();
+				outputEntries.Add(relative);
+				for (string folder = Path.GetDirectoryName(relative).rightToLeft(); !string.IsNullOrEmpty(folder);
+					folder = Path.GetDirectoryName(folder).rightToLeft())
+				{
+					if (!outputEntries.Add(folder))
+					{
+						break;
+					}
+				}
+				changed |= copyChangedBundle(cachePath, output.FullName, relative);
+			}
+			changed |= removeObsoleteOutput(output, "", outputEntries);
+
 			SerializerWrite serializer = new();
 			serializer.write(assetBundleMap.Count);
-			foreach (var item in assetBundleMap)
+			foreach (BuildAssetBundleInfo bundleInfo in assetBundleMap.Values)
 			{
-				BuildAssetBundleInfo bundleInfo = item.Value;
-				// AssetBundle名字
 				serializer.writeString(bundleInfo.mBundleName);
-				// AssetBundle所包含的所有Asset名字
 				serializer.writeList(bundleInfo.mAssetNames);
-				// AssetBundle依赖的所有AssetBundle
 				serializer.writeList(bundleInfo.mDependencies);
 			}
-			writeFile(outputPath + STREAMING_ASSET_FILE, serializer.getBuffer(), serializer.getDataSize(), false);
-			// 删除所有的manifest文件
-			foreach (string file in findFilesNonAlloc(outputPath, new List<string>() { ".manifest", ".manifest.meta" }))
+			string indexPath = Path.Combine(output.FullName, STREAMING_ASSET_FILE);
+			byte[] buffer = serializer.getBuffer();
+			int size = serializer.getDataSize();
+			if (!File.Exists(indexPath) || !File.ReadAllBytes(indexPath).AsSpan().SequenceEqual(buffer.AsSpan(0, size)))
 			{
-				deleteFile(file);
+				using (FileStream stream = File.Create(indexPath))
+				{
+					stream.Write(buffer, 0, size);
+				}
+				changed = true;
+			}
+			if (changed)
+			{
+				AssetDatabase.Refresh();
 			}
 			showInfo("资源打包结束! 耗时 : " + (DateTime.Now - time0), showMessageBox, false);
-			result = true;
-		} while (false);
-		mIsPackingAssetBundle = false;
-		return result;
+			return true;
+		}
+		finally
+		{
+			mIsPackingAssetBundle = false;
+		}
+	}
+	private static bool copyChangedBundle(string cachePath, string outputPath, string relative)
+	{
+		FileInfo source = new(Path.Combine(cachePath, relative));
+		FileInfo destination = new(Path.Combine(outputPath, relative));
+		if (destination.Exists && source.Length == destination.Length)
+		{
+			if (source.LastWriteTimeUtc == destination.LastWriteTimeUtc)
+			{
+				return false;
+			}
+			using var hash = System.Security.Cryptography.SHA256.Create();
+			using var first = source.OpenRead();
+			using var second = destination.OpenRead();
+			if (hash.ComputeHash(first).AsSpan().SequenceEqual(hash.ComputeHash(second)))
+			{
+				return false;
+			}
+		}
+		destination.Directory.Create();
+		source.CopyTo(destination.FullName, true);
+		File.SetLastWriteTimeUtc(destination.FullName, source.LastWriteTimeUtc);
+		return true;
+	}
+	private static bool removeObsoleteOutput(DirectoryInfo directory, string prefix, HashSet<string> outputEntries)
+	{
+		bool changed = false;
+		foreach (FileSystemInfo entry in directory.EnumerateFileSystemInfos())
+		{
+			if ((prefix.Length == 0 && isKeepFolderOrMeta(entry.Name)) || (entry.Attributes & FileAttributes.ReparsePoint) != 0)
+			{
+				continue;
+			}
+			string relative = prefix + entry.Name;
+			if (entry is DirectoryInfo child)
+			{
+				changed |= removeObsoleteOutput(child, relative + "/", outputEntries);
+				if (!outputEntries.Contains(relative) && !System.Linq.Enumerable.Any(child.EnumerateFileSystemInfos()))
+				{
+					child.Delete();
+					changed = true;
+				}
+			}
+			else if (!outputEntries.Contains(relative) && !(relative.EndsWith(".meta", StringComparison.Ordinal) &&
+				outputEntries.Contains(relative[..^5])))
+			{
+				entry.Delete();
+				changed = true;
+			}
+		}
+		return changed;
 	}
 	public static bool generateAltasPathConfig()
 	{
