@@ -125,6 +125,7 @@ public class ObsSystem : IObjectStorageSystem
 			httpPostFileAsync(mURL, generateUploadFormList(fullPath, fileBuffer, savePath), callback);
 		});
 	}
+#if UNITY_EDITOR
 	// 在 OBS 桶内复制资源，成功后可跳过本地上传。
 	public bool copyFile(string sourcePath, string destinationPath, string md5)
 	{
@@ -174,6 +175,7 @@ public class ObsSystem : IObjectStorageSystem
 			return false;
 		}
 	}
+#endif
 	public bool delete(string path)
 	{
 		if (mURL.isEmpty() || path == null)
