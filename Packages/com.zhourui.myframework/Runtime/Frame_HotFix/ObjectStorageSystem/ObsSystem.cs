@@ -125,6 +125,55 @@ public class ObsSystem : IObjectStorageSystem
 			httpPostFileAsync(mURL, generateUploadFormList(fullPath, fileBuffer, savePath), callback);
 		});
 	}
+	// 在 OBS 桶内复制资源，成功后可跳过本地上传。
+	public bool copyFile(string sourcePath, string destinationPath, string md5)
+	{
+		string source = "/" + mBucketName + "/" + string.Join("/", Array.ConvertAll(sourcePath.Split('/'), Uri.EscapeDataString));
+		string destination = string.Join("/", Array.ConvertAll(destinationPath.Split('/'), Uri.EscapeDataString));
+		DateTime date = DateTime.UtcNow;
+		string etag = "\"" + md5 + "\"";
+		const string publicRead = "public-read";
+		string headers = "x-obs-acl:" + publicRead + "\nx-obs-copy-source:" + source + "\nx-obs-copy-source-if-match:" + etag + "\n";
+		string signature = generateHeaderSignature(mSecureKey, "PUT", null, null, date, mBucketName, destinationPath, headers);
+
+		var request = (HttpWebRequest)WebRequest.Create(mURL + destination);
+		request.Method = "PUT";
+		request.ContentLength = 0;
+		request.Date = date;
+		request.Timeout = 30000;
+		request.ReadWriteTimeout = 30000;
+		request.AllowAutoRedirect = false;
+		request.Headers["Authorization"] = "OBS " + mAccessKey + ":" + signature;
+		request.Headers["x-obs-acl"] = publicRead;
+		request.Headers["x-obs-copy-source"] = source;
+		request.Headers["x-obs-copy-source-if-match"] = etag;
+		try
+		{
+			using var response = (HttpWebResponse)request.GetResponse();
+			if (response.StatusCode != HttpStatusCode.OK)
+			{
+				return false;
+			}
+			using Stream stream = response.GetResponseStream();
+			XmlDocument result = new() { XmlResolver = null };
+			result.Load(stream);
+			return result.DocumentElement?.LocalName == "CopyObjectResult" &&
+				string.Equals(result.GetElementsByTagName("ETag")[0]?.InnerText.Trim('"'), md5, StringComparison.OrdinalIgnoreCase);
+		}
+		catch (WebException e)
+		{
+			e.Response?.Dispose();
+			return false;
+		}
+		catch (XmlException)
+		{
+			return false;
+		}
+		catch (IOException)
+		{
+			return false;
+		}
+	}
 	public bool delete(string path)
 	{
 		if (mURL.isEmpty() || path == null)
@@ -202,7 +251,7 @@ public class ObsSystem : IObjectStorageSystem
 		};
 		return formList;
 	}
-	protected static string generateHeaderSignature(string secureKey, string verb, string contentMD5_16, string contentType, DateTime date, string bucket, string file)
+	protected static string generateHeaderSignature(string secureKey, string verb, string contentMD5_16, string contentType, DateTime date, string bucket, string file, string canonicalHeaders = null)
 	{
 		string canonicalizedResource = "/" + bucket + "/" + file;
 		string contentMD5Base64 = null;
@@ -210,7 +259,7 @@ public class ObsSystem : IObjectStorageSystem
 		{
 			contentMD5Base64 = Convert.ToBase64String(contentMD5_16.toBytes());
 		}
-		string stringToSign = verb + "\n" + contentMD5Base64 + "\n" + contentType + "\n" + date.ToString("r") + "\n" + canonicalizedResource;
+		string stringToSign = verb + "\n" + contentMD5Base64 + "\n" + contentType + "\n" + date.ToString("r") + "\n" + canonicalHeaders + canonicalizedResource;
 		byte[] bytes = hmacSha1(secureKey, stringToSign);
 		return bytes != null ? Convert.ToBase64String(bytes) : EMPTY;
 	}

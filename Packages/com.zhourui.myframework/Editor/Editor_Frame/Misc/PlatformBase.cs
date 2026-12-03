@@ -605,6 +605,7 @@ public abstract class PlatformBase
 		// 对比需要上传的文件,计算出上传的文件列表
 		progressBar(displayTitle, "正在上传文件");
 		List<string> modifyList = checkNeedUploadFile(remoteFileList, localFileInfoList);
+		copyUnchangedResources(modifyList, localFileInfoList, remotePath, displayTitle);
 		// 要将资源列表文件上传上去
 		// 版本号文件不上传
 		modifyList.add(FILE_LIST);
@@ -854,6 +855,45 @@ public abstract class PlatformBase
 		string json = openTxtFile(mAssetBundleFullPath + DYNAMIC_DOWNLOAD_LIST, false);
 		return DynamicDownloadConfig.tryParse(json, version, out DynamicDownloadConfig config)
 			? new(config.Directories, StringComparer.OrdinalIgnoreCase) : new();
+	}
+	protected void copyUnchangedResources(List<string> modifyList, Dictionary<string, GameFileInfo> localFiles, string remotePath, string displayTitle)
+	{
+		string sourceVersion = mRemoteVersion?.Trim();
+		if (modifyList.Count == 0 || mObjectStorageSystem is not ObsSystem obs ||
+			sourceVersion == mLocalVersion || !checkValidVersion(ref sourceVersion))
+		{
+			return;
+		}
+
+		string sourcePath = getRemotePathInEditor(sourceVersion);
+		progressBar(displayTitle, "正在比对上一版本的资源");
+		Dictionary<string, GameFileInfo> sourceFiles;
+		try
+		{
+			sourceFiles = obs.getFileList(sourcePath);
+		}
+		catch (System.Xml.XmlException)
+		{
+			return;
+		}
+		int copiedCount = 0;
+		int totalCount = modifyList.Count;
+		for (int i = totalCount - 1; i >= 0; --i)
+		{
+			string file = modifyList[i];
+			GameFileInfo localFile = localFiles[file];
+			if (sourceFiles.TryGetValue(file, out GameFileInfo sourceFile) &&
+				sourceFile.mFileSize == localFile.mFileSize && sourceFile.mMD5 == localFile.mMD5)
+			{
+				progressBar(displayTitle, "正在云端复制:" + file, totalCount - i - 1, totalCount);
+				if (obs.copyFile(sourcePath + file, remotePath + file, localFile.mMD5))
+				{
+					modifyList.RemoveAt(i);
+					++copiedCount;
+				}
+			}
+		}
+		log("云端复制了" + copiedCount + "个文件");
 	}
 	protected bool doDelete(List<string> deleteList, string remotePath, string displayTitle)
 	{
