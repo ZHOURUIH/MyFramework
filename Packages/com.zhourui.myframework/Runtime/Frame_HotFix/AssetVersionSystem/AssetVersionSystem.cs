@@ -62,6 +62,18 @@ public class AssetVersionSystem : FrameSystem
 			// 本地没有此文件,则从远端下载
 			return null;
 		}
+		else if (mReadPathType == ASSET_READ_PATH.PERSISTENT_FIRST)
+		{
+			if (mPersistentAssetsFileList.ContainsKey(filePath))
+			{
+				return F_PERSISTENT_ASSETS_PATH + filePath;
+			}
+			if (mStreamingAssetsFileList.ContainsKey(filePath))
+			{
+				return F_ASSET_BUNDLE_PATH + filePath;
+			}
+			return null;
+		}
 		else if (mReadPathType == ASSET_READ_PATH.STREAMING_ASSETS_ONLY)
 		{
 			return F_ASSET_BUNDLE_PATH + filePath;

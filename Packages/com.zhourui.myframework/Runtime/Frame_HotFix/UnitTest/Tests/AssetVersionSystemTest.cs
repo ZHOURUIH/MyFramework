@@ -27,7 +27,7 @@ public static class AssetVersionSystemTest
 		testReadPathSameToRemotePersistentMatch();
 		testReadPathSameToRemoteStreamingMatch();
 		testReadPathSameToRemoteNoLocalMatch();
-		testReadPathInvalidType();
+		testReadPathPersistentFirst();
 		testDownloadByteCount();
 		testTotalDownloadedFiles();
 		testClearDownloadedInfo();
@@ -255,17 +255,22 @@ public static class AssetVersionSystemTest
 		}
 	}
 
-	// ─── getFileReadPath: 无效路径类型(NONE)→ logError(不测, 违反约定) ──
-	// 此处仅保证该分支存在说明注释, 不做实际触发, 以免产生 error 日志。
-	private static void testReadPathInvalidType()
+	// 大版本跳过更新时优先查询缓存，缺失时回退到安装包。
+	private static void testReadPathPersistentFirst()
 	{
 		AssetVersionSystem sys = new AssetVersionSystem();
 		try
 		{
-			// NONE / PERSISTENT_FIRST 未被 getFileReadPath 处理, 会走到末尾 logError 分支;
-			// 该行为会触发编辑器 error 日志, 违反测试规范, 故跳过实际调用。
-			// 仅保留此空用例以明确该分支已被审计(不测)。
-			sys.setAssetReadPath(ASSET_READ_PATH.NONE);
+			sys.setAssetReadPath(ASSET_READ_PATH.PERSISTENT_FIRST);
+			sys.setPersistentAssetsFile(MakeDict("shared.ab", "cached", 10L));
+			sys.setStreamingAssetsFile(MakeDict("shared.ab", "bundled", 12L));
+			assertEqual(FrameBaseDefine.F_PERSISTENT_ASSETS_PATH + "shared.ab",
+				sys.getFileReadPath("shared.ab"), "优先使用缓存资源");
+			sys.setStreamingAssetsFile(MakeDict("bundled.ab", "bundled", 12L));
+			assertEqual(FrameBaseDefine.F_ASSET_BUNDLE_PATH + "bundled.ab",
+				sys.getFileReadPath("bundled.ab"), "缓存缺少时读取安装包");
+			setRemoteOnlyInfo(sys, "remote.ab");
+			assertNull(sys.getFileReadPath("remote.ab"), "远端清单不能替代本地资源");
 		}
 		finally
 		{

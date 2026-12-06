@@ -115,8 +115,13 @@ public class GameDownload
 		// 大版本号低于远端时只使用本地资源,不提交远端版本号,避免旧客户端被错误标记为新版本。
 		if (bigCompare == VERSION_COMPARE.LOCAL_LOWER)
 		{
-			mAssetVersionSystem.setAssetReadPath(mAssetVersionSystem.getPersistentDataVersion().isEmpty() ?
-				ASSET_READ_PATH.STREAMING_ASSETS_ONLY : ASSET_READ_PATH.PERSISTENT_FIRST);
+			string persistentVersion = mAssetVersionSystem.getPersistentDataVersion();
+			// 较早版本的缓存不能覆盖更新的安装包资源。
+			mAssetVersionSystem.setAssetReadPath(!persistentVersion.isEmpty() && persistentVersion == localVersion ?
+				ASSET_READ_PATH.PERSISTENT_FIRST : ASSET_READ_PATH.STREAMING_ASSETS_ONLY);
+			// 热更层也只使用本地资源，避免异步加载时下载新大版本的资源。
+			mResourceManager.setDownloadURL(null);
+			logBase("检测到大版本更新，继续使用本地资源版本:" + localVersion);
 			mTipCallback?.Invoke(DOWNLOAD_ERROR.NONE);
 			allFinished(false);
 			return;

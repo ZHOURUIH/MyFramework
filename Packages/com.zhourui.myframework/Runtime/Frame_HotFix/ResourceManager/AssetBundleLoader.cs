@@ -572,6 +572,11 @@ public class AssetBundleLoader
 		string filePath = availableReadPath(STREAMING_ASSET_FILE);
 		if (filePath.isEmpty())
 		{
+			if (mDownloadURL.isEmpty())
+			{
+				finishAssetConfig(null, STREAMING_ASSET_FILE, callback, "本地资源包清单缺失，当前无法下载资源");
+				yield break;
+			}
 			string downloadError = null;
 			yield return loadFileWithURL(mDownloadURL + STREAMING_ASSET_FILE, (_, _, bytes, _) =>
 			{
