@@ -160,7 +160,10 @@ public abstract class PlatformBase
 #if USE_OBFUZ
 		// 对dll进行混淆,dll顺序很重要,被依赖的需要在前面
 		log("开始混淆dll");
-		obfuscate(mBuildVersion, mTestClient);
+		if (!obfuscate(mBuildVersion, mTestClient))
+		{
+			return false;
+		}
 		log("完成混淆dll");
 #endif
 

@@ -11,6 +11,7 @@ using Obfuz;
 using Obfuz.Settings;
 using Obfuz.Utils;
 using Obfuz.EncryptionVM;
+using System.IO;
 #endif
 using static FileUtility;
 using static StringUtility;
@@ -258,9 +259,19 @@ public class PlatformUtility
 		// mac中的路径
 		searchPaths.Add(EditorApplication.applicationPath + "/Contents/Managed/UnityEngine");
 		searchPaths.Add(EditorApplication.applicationPath + "/Contents/Managed");
+		// Unity 6.3 的 macOS 编辑器将 Mono AOT 程序集移到了 Resources/Scripting。
+		if (EditorUserBuildSettings.activeBuildTarget == BuildTarget.iOS)
+		{
+			string aotPath = Path.Combine(EditorApplication.applicationContentsPath, "Resources/Scripting/MonoBleedingEdge/lib/mono/unityaot-macos");
+			if (Directory.Exists(aotPath))
+			{
+				searchPaths.Add(aotPath);
+				searchPaths.Add(Path.Combine(aotPath, "Facades"));
+			}
+		}
 		return searchPaths;
 	}
-	public static void obfuscate(string version, bool isTest)
+	public static bool obfuscate(string version, bool isTest)
 	{
 		SecretSettings secretSettings = ObfuzSettings.Instance.secretSettings;
 		// 动态密钥只应用到Obfuz中实际配置为需要混淆的程序集,不能等同于所有热更程序集
@@ -270,7 +281,6 @@ public class PlatformUtility
 		ObfuzSettings.Instance.symbolObfusSettings.debug = isTest;
 		ObfuzSettings.Save();
 		byte[] dynamicSecretBytes = KeyGenerator.GenerateKey(secretSettings.defaultDynamicSecretKey, VirtualMachine.SecretKeyLength);
-		writeFile(F_ASSET_BUNDLE_PATH + DYNAMIC_SECRET_FILE, dynamicSecretBytes);
 
 		// 清理旧版混淆流程可能遗留的裸dll。
 		// 新流程不会再把.dll.bytes临时改名为.dll,所以StreamingAssets中不应该出现这些文件。
@@ -309,6 +319,7 @@ public class PlatformUtility
 				if (!isFileExist(srcFile))
 				{
 					logError("Obfuz混淆输出不存在:" + srcFile);
+					return false;
 				}
 				copyFile(srcFile, F_ASSET_BUNDLE_PATH + dllName + ".dll.bytes", true);
 			}
@@ -323,6 +334,7 @@ public class PlatformUtility
 					if (isFileExist(rawDll))
 					{
 						logError("混淆结束后裸dll清理失败:" + rawDll);
+					return false;
 					}
 				}
 			}
@@ -336,20 +348,24 @@ public class PlatformUtility
 					if (isFileExist(rawDll))
 					{
 						logError("混淆结束后AOT裸dll清理失败:" + rawDll);
+					return false;
 					}
 				}
 			}
 #endif
+			writeFile(F_ASSET_BUNDLE_PATH + DYNAMIC_SECRET_FILE, dynamicSecretBytes);
 		}
 		catch (Exception e)
 		{
 			logException(e);
+			return false;
 		}
 		// 混淆完以后,将Symbol-mapping.xml备份一下,文件名加上版本号,方便后面还原堆栈
 		// 因为Symbol-mapping.xml会在混淆的时候读取,所以尽量不去动这个文件
 		string originMappingFile = F_PROJECT_PATH + ObfuzSettings.Instance.symbolObfusSettings.GetSymbolMappingFile();
 		copyFile(originMappingFile, replaceSuffix(originMappingFile, version + ".xml"));
 		AssetDatabase.Refresh();
+		return true;
 	}
 #endif
 }
