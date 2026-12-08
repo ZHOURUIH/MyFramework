@@ -44,6 +44,14 @@ public abstract class NetPacketBit : NetPacket
 		}
 		return mHasSign;
 	}
+	public void setFieldFlag(ulong fieldFlag)
+	{
+		for (byte i = 0; i < mParameters.Count; ++i)
+		{
+			SerializableBit param = mParameters[i];
+			param.mValid = !param.mOptional || hasBit(fieldFlag, i);
+		}
+	}
 	public void markAllFiled(bool valid)
 	{
 		foreach (SerializableBit item in mParameters)

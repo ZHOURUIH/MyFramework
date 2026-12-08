@@ -227,7 +227,7 @@ public abstract class NetConnectTCP : NetConnect
 			mPingCallback.Invoke();
 		}
 		// 解析所有已经收到的消息包。
-		// 单包异常时必须回收当前Packet和当前/剩余原始byte[],否则DoubleBufferReader.Dispose只会Clear列表,不会归还数组池。
+		// 每条消息单独捕获异常并回收缓冲区,其余消息仍按顺序执行。
 		using var a = new DoubleBufferReader<PacketReceiveInfo>(mReceiveBuffer);
 		List<PacketReceiveInfo> readList = a.mReadList;
 		if (readList == null)
@@ -239,7 +239,6 @@ public abstract class NetConnectTCP : NetConnect
 		{
 			PacketReceiveInfo info = readList[i];
 			NetPacket packet = null;
-			bool packetFailed = false;
 			try
 			{
 				packet = parsePacket(info.mType, info.mPacketData, info.mPacketSize, info.mSequence, info.mFieldFlag, info.mHasSign);
@@ -251,7 +250,6 @@ public abstract class NetConnectTCP : NetConnect
 			}
 			catch (Exception e)
 			{
-				packetFailed = true;
 				logException(e, "socket packet error, packetType:" + info.mType + ", sequence:" + info.mSequence + ", packetSize:" + info.mPacketSize);
 			}
 			finally
@@ -262,18 +260,6 @@ public abstract class NetConnectTCP : NetConnect
 					mNetPacketFactory.destroyPacket(packet);
 				}
 			}
-			if (!packetFailed)
-			{
-				continue;
-			}
-			// 保持旧行为:当前批次遇到执行异常后不再继续执行后续消息。
-			// 但后续消息的原始buffer必须全部归还数组池,避免异常后产生额外内存泄漏。
-			for (int j = i + 1; j < readCount; ++j)
-			{
-				PacketReceiveInfo remainInfo = readList[j];
-				UN_ARRAY_BYTE_THREAD(remainInfo.mPacketData);
-			}
-			break;
 		}
 	}
 	public override void destroy()

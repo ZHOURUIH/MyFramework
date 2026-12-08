@@ -104,6 +104,7 @@ public class NetConnectTCPBit : NetConnectTCP
 			return null;
 		}
 		packetReply.setConnect(this);
+		packetReply.setFieldFlag(fieldFlag);
 
 		// 解密包体,然后解析包体
 		if (buffer.isEmpty() || size == 0)
@@ -115,7 +116,9 @@ public class NetConnectTCPBit : NetConnectTCP
 		reader.init(buffer, size);
 		if (!packetReply.read(reader, hasSign, fieldFlag))
 		{
-			logError("解析失败:" + packetReply.getPacketType());
+			logError("解析失败:" + packetType + ", sequence:" + sequence);
+			mNetPacketFactory.destroyPacket(packetReply);
+			return null;
 		}
 		int readDataCount = reader.getReadByteCount();
 		if (readDataCount != size)
