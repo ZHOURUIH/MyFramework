@@ -8,15 +8,8 @@ public static class FloatExtension
 	public static int ceil(this float value)
 	{
 		int intValue = (int)value;
-		if (isEqual(intValue, value))
-		{
-			return intValue;
-		}
-		if (value >= 0.0f && value > intValue)
-		{
-			++intValue;
-		}
-		return intValue;
+		// 强转已将负数向上取整，正数只对超出浮点误差的余数进位。
+		return value - intValue > 0.0001f ? intValue + 1 : intValue;
 	}
 	public static bool isNaN(this float value) { return float.IsNaN(value); }
 	public static float saturate(this float value) { return value.clamp(0.0f, 1.0f); }
