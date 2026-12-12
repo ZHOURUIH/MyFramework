@@ -164,7 +164,8 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 		{
 			return;
 		}
-		setSprite(frames[frame]);
+		// 共享序列由当前图集直接提供，只有外部帧列表需要检查归属。
+		setSprite(frames[frame], mAtlasFrames == null);
 		// 使用位置列表进行校正
 		if (mEffectAlign == EFFECT_ALIGN.POSITION_LIST)
 		{

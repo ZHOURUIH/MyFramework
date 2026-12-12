@@ -176,13 +176,14 @@ public class myUGUISprite : myUGUIObject, IShaderWindow
 		setSprite(mAtlasPtr.getSprite(spriteName));
 	}
 	// 设置图片,需要确保图片在当前图集内
-	public void setSprite(Sprite sprite)
+	public void setSprite(Sprite sprite) { setSprite(sprite, true); }
+	protected void setSprite(Sprite sprite, bool checkAtlas)
 	{
 		if (mSpriteRenderer == null || mSpriteRenderer.sprite == sprite)
 		{
 			return;
 		}
-		if (sprite != null && mAtlasPtr != null && !mAtlasPtr.hasSprite(sprite))
+		if (checkAtlas && sprite != null && mAtlasPtr != null && !mAtlasPtr.hasSprite(sprite))
 		{
 			logWarning("设置不同图集的图片可能会引起问题,如果需要设置其他图集的图片,请使用setSpriteOnly, sprite:" + sprite.name + 
 					   ", atlas:" + mAtlasPtr.getAtlasSingleName() + ", token:" + mAtlasPtr.getToken() + ", hash:" + mAtlasPtr.GetHashCode() + 
