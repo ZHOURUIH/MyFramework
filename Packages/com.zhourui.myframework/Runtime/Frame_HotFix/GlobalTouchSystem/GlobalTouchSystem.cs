@@ -19,6 +19,7 @@ public class GlobalTouchSystem : FrameSystem
 	protected SafeList<myUGUIObject> mActiveOnlyUIObject = new();		// 当前只允许交互的UI物体,用于实现类似新手引导之类的功能,限定只能进行指定的操作,因为要对UI排序,所以只能分成两个列表
 	protected int mRaycastVersion = 1;                                  // 任何可能改变射线检测结果的状态发生变化时递增,TouchInfo用它判断静止触点是否需要重新Raycast
 	protected bool mUseGlobalTouch = true;                              // 是否使用全局触摸检测来进行界面的输入检测
+	private bool mWindowsDirty; // 各摄像机的窗口列表已标记失效
 	protected bool mActiveOnlyUIListDirty;								// UI的仅激活列表是否有修改,需要进行排序
 	public GlobalTouchSystem()
 	{
@@ -28,6 +29,7 @@ public class GlobalTouchSystem : FrameSystem
 	{
 		mAllObjectSet.Clear();
 		mMouseCastWindowList.Clear();
+		mWindowsDirty = false;
 		mMouseCastObjectList.Clear();
 		mActiveOnlyMovableObject.clear();
 		mActiveOnlyUIObject.clear();
@@ -306,11 +308,16 @@ public class GlobalTouchSystem : FrameSystem
 	public void notifyWindowActiveChanged() { notifyWindowChanged(); }
 	public void notifyWindowChanged()
 	{
+		notifyRaycastChanged();
+		if (mWindowsDirty)
+		{
+			return;
+		}
+		mWindowsDirty = true;
 		foreach (MouseCastWindowSet item in mMouseCastWindowList)
 		{
 			item.notifyWindowChanged();
 		}
-		notifyRaycastChanged();
 	}
 	public void setActiveOnlyObject(IMouseEventCollect obj)
 	{
@@ -531,6 +538,7 @@ public class GlobalTouchSystem : FrameSystem
 	// 全局射线检测
 	protected void globalRaycast(List<IMouseEventCollect> resultList, Vector3 touchPos, bool ignorePassRay = false)
 	{
+		mWindowsDirty = false;
 		bool continueRay = true;
 		// 每次检测UI时都需要对列表按摄像机深度进行降序排序
 		quickSort(mMouseCastWindowList, MouseCastWindowSet.mComparisonDescend);
