@@ -65,13 +65,6 @@ public class myUGUIObject : Transformable, IMouseEventCollect
 		}
 		mCOMWindowCollider?.setColliderSize(mRectTransform);
 		tryGetUnityComponent(out mCanvas);
-		if (!mMouseCastTransformCallbackRegisted)
-		{
-			mMouseCastTransformCallbackRegisted = true;
-			addPositionModifyCallback(notifyMouseCastTransformChanged);
-			addRotationModifyCallback(notifyMouseCastTransformChanged);
-			addScaleModifyCallback(notifyMouseCastTransformChanged);
-		}
 	}
 	public void onLayoutHide()
 	{
@@ -901,6 +894,14 @@ public class myUGUIObject : Transformable, IMouseEventCollect
 	{
 		for (myUGUIObject cur = this; cur != null; cur = cur.mParent)
 		{
+			// 子树首次注册交互窗口时才需要监听变换。
+			if (delta > 0 && !cur.mMouseCastTransformCallbackRegisted)
+			{
+				cur.mMouseCastTransformCallbackRegisted = true;
+				cur.addPositionModifyCallback(cur.notifyMouseCastTransformChanged);
+				cur.addRotationModifyCallback(cur.notifyMouseCastTransformChanged);
+				cur.addScaleModifyCallback(cur.notifyMouseCastTransformChanged);
+			}
 			cur.mMouseCastWindowCountInTree += delta;
 			if (cur.mMouseCastWindowCountInTree < 0)
 			{
