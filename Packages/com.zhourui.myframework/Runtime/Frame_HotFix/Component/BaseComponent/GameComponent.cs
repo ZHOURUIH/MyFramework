@@ -21,6 +21,7 @@ public abstract class GameComponent : ClassObject
 		base.destroy();
 		mComponentOwner = null;
 	}
+	internal bool canUpdate() { return mActive && !mHasDestroy; }
 	public bool isActive() { return mActive; }
 	public override void resetProperty() 
 	{

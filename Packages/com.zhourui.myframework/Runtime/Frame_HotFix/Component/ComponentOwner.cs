@@ -66,18 +66,18 @@ public abstract class ComponentOwner : CommandReceiver
 	// 更新正常更新的组件
 	public virtual void update(float elapsedTime)
 	{
-		if (mComponentList == null || mComponentList.count() == 0)
+		if (mComponentList == null)
 		{
 			return;
 		}
-		foreach (GameComponent com in mComponentList)
+		// 组件只会追加，销毁时整表清空。固定本轮上限，新组件从下一轮开始更新。
+		var list = mComponentList.getMainList();
+		int count = list.Count;
+		long assignID = mAssignID;
+		for (int i = 0; i < count && i < list.Count && !mHasDestroy && mAssignID == assignID; ++i)
 		{
-			// 数量为0,表示在更新组件的过程中当前对象被销毁
-			if (mComponentList.count() == 0 || isDestroy())
-			{
-				return;
-			}
-			if (com.isValid() && com.isActive() && !mDisableTypeList.contains(com.getType()))
+			GameComponent com = list[i];
+			if (com != null && com.canUpdate() && (mDisableTypeList == null || !mDisableTypeList.Contains(com.getType())))
 			{
 				using var b = new ProfilerScope(com.getTypeName());
 				com.update(com.isIgnoreTimeScale() ? mGameFrameworkHotFix.getUnscaledTime() : elapsedTime);
@@ -108,7 +108,7 @@ public abstract class ComponentOwner : CommandReceiver
 		}
 		foreach (GameComponent com in mComponentList)
 		{
-			if (com != null && com.isActive() && !mDisableTypeList.contains(com.getType()))
+			if (com != null && com.isActive() && (mDisableTypeList == null || !mDisableTypeList.Contains(com.getType())))
 			{
 				com.fixedUpdate(com.isIgnoreTimeScale() ? mGameFrameworkHotFix.getUnscaledTime() : elapsedTime);
 			}
