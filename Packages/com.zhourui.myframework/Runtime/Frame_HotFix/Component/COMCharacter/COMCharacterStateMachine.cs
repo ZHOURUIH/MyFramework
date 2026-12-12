@@ -11,6 +11,7 @@ public class COMCharacterStateMachine : GameComponent
 	protected SafeDictionary<Type, SafeList<CharacterState>> mStateTypeList = new();	// 以状态类型为索引的状态列表
 	protected Dictionary<long, CharacterState> mStateMap = new();                       // 以状态唯一ID为索引的列表,只用来根据ID查找状态
 	private readonly List<CharacterState> mStateTickList = new();	// 只存储需要更新的状态
+	private CharacterState mLastState; // 仅在它是唯一剩余状态时直接使用
 	private bool mTicking;
 	private readonly List<CharacterState> mTickSnapshot = new();	// 多个状态同时更新时保留本轮快照
 	protected Dictionary<Type, int> mGroupStateCountList = new();						// 存储每个状态组中拥有的状态数量,key是组类型,value是当前该组中拥有的状态数量
@@ -27,6 +28,7 @@ public class COMCharacterStateMachine : GameComponent
 		mStateTypeList.clear();
 		mStateMap.Clear();
 		mStateTickList.Clear();
+		mLastState = null;
 		mTickSnapshot.Clear();
 		mTicking = false;
 		mGroupStateCountList.Clear();
@@ -46,6 +48,7 @@ public class COMCharacterStateMachine : GameComponent
 		mStateTypeList.clear();
 		mStateMap.Clear();
 		mStateTickList.Clear();
+		mLastState = null;
 		mTickSnapshot.Clear();
 		mGroupStateCountList.Clear();
 	}
@@ -299,6 +302,10 @@ public class COMCharacterStateMachine : GameComponent
 	public T getFirstState<T>() where T : CharacterState { return getFirstState(typeof(T)) as T; }
 	public CharacterState getFirstState(Type type)
 	{
+		if (mStateMap.Count == 1 && mLastState != null)
+		{
+			return mLastState.GetType() == type && mLastState.isActive() ? mLastState : null;
+		}
 		if (!mStateTypeList.getMainList().TryGetValue(type, out var states))
 		{
 			return null;
@@ -379,6 +386,10 @@ public class COMCharacterStateMachine : GameComponent
 		var blocked = mStateManager.getConflicts(stateType).mBlock;
 		if (blocked.Count > 0)
 		{
+			if (mStateMap.Count == 1 && mLastState != null)
+			{
+				return (!mLastState.isActive() || !blocked.Contains(mLastState.GetType())) && state.canEnter();
+			}
 			foreach (var item in mStateMap)
 			{
 				if (item.Value.isActive() && blocked.Contains(item.Value.GetType()))
@@ -392,18 +403,13 @@ public class COMCharacterStateMachine : GameComponent
 	// 保持原来的类型和状态顺序，收集完再触发退出回调。单个冲突不申请临时列表。
 	private void removeConflicts(HashSet<Type> conflicts)
 	{
-		// 只有一个状态时，直接查当前状态，无需遍历已清空的历史类型。
-		if (mStateMap.Count == 1)
+		if (mStateMap.Count == 1 && mLastState != null)
 		{
-			foreach (var item in mStateMap)
+			if (mLastState.isActive() && conflicts.Contains(mLastState.GetType()))
 			{
-				CharacterState active = item.Value;
-				if (active.isActive() && conflicts.Contains(active.GetType()))
-				{
-					removeState(active, true);
-				}
-				return;
+				removeState(mLastState, true);
 			}
+			return;
 		}
 		CharacterState first = null;
 		List<CharacterState> others = null;
@@ -497,6 +503,7 @@ public class COMCharacterStateMachine : GameComponent
 		}
 		stateList.add(state);
 		mStateMap.Add(state.getID(), state);
+		mLastState = state;
 
 		// 添加状态组计数
 		foreach (Type item in mStateManager.getGroupList(type).safe())
@@ -509,6 +516,10 @@ public class COMCharacterStateMachine : GameComponent
 		if (!mStateMap.Remove(state.getID()))
 		{
 			return false;
+		}
+		if (mLastState == state)
+		{
+			mLastState = null;
 		}
 		if (!state.cancelSleep())
 		{
