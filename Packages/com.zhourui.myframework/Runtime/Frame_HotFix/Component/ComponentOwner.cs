@@ -7,6 +7,8 @@ using static FrameBaseHotFix;
 // 组件拥有者,只有继承了组件拥有者的类才能够添加组件
 public abstract class ComponentOwner : CommandReceiver
 {
+	private static readonly Dictionary<Type, bool> mLateUpdateTypes = new();
+	private List<GameComponent> mLateUpdateList;
 	protected List<ClassObjectCallback> mDestroyCallbackList;				// 监听对象销毁的列表
 	protected SafeDictionary<Type, GameComponent> mAllComponentTypeList;	// 组件类型列表,first是组件的类型名
 	protected SafeList<GameComponent> mComponentList;						// 组件列表,保存着组件之间的更新顺序
@@ -24,6 +26,7 @@ public abstract class ComponentOwner : CommandReceiver
 			mAllComponentTypeList.clear();
 		}
 		mComponentList?.clear();
+		mLateUpdateList?.Clear();
 		mDontAutoCreateType?.Clear();
 		mDisableTypeList?.Clear();
 		mDestroying = false;
@@ -95,13 +98,16 @@ public abstract class ComponentOwner : CommandReceiver
 	// 后更新
 	public virtual void lateUpdate(float elapsedTime)
 	{
-		if (mComponentList == null || mComponentList.count() == 0)
+		if (mLateUpdateList == null)
 		{
 			return;
 		}
-		foreach (GameComponent com in mComponentList)
+		int count = mLateUpdateList.Count;
+		long assignID = mAssignID;
+		for (int i = 0; i < count && i < mLateUpdateList.Count && !mHasDestroy && mAssignID == assignID; ++i)
 		{
-			if (com != null && com.isActive() && !mDisableTypeList.contains(com.getType()))
+			GameComponent com = mLateUpdateList[i];
+			if (com.canUpdate() && (mDisableTypeList == null || !mDisableTypeList.Contains(com.getType())))
 			{
 				com.lateUpdate(com.isIgnoreTimeScale() ? mGameFrameworkHotFix.getUnscaledTime() : elapsedTime);
 			}
@@ -329,6 +335,7 @@ public abstract class ComponentOwner : CommandReceiver
 		mDestroyCallbackList?.Clear();
 		mAllComponentTypeList?.clear();
 		mComponentList?.clear();
+		mLateUpdateList?.Clear();
 		mDontAutoCreateType?.Clear();
 		mDisableTypeList?.Clear();
 		//mTypeName = null;
@@ -343,7 +350,19 @@ public abstract class ComponentOwner : CommandReceiver
 		mComponentList ??= new();
 		mComponentList.add(com);
 		mAllComponentTypeList ??= new();
-		mAllComponentTypeList.add(com.GetType(), com);
+		Type type = com.GetType();
+		mAllComponentTypeList.add(type, com);
+		// 只有重写了后更新的组件需要第二次遍历，注册时按类型判断一次。
+		if (!mLateUpdateTypes.TryGetValue(type, out bool late))
+		{
+			late = new Action<float>(com.lateUpdate).Method.DeclaringType != typeof(GameComponent);
+			mLateUpdateTypes.Add(type, late);
+		}
+		if (late)
+		{
+			mLateUpdateList ??= new();
+			mLateUpdateList.Add(com);
+		}
 	}
 	protected void breakComponent<T>(GameComponent exceptComponent)
 	{
