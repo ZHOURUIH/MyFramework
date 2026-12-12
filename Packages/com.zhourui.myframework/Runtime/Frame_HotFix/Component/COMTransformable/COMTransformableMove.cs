@@ -18,6 +18,21 @@ public class COMTransformableMove : ComponentKeyFrame, IComponentModifyPosition
 		mStart = Vector3.zero;
 		mTarget = Vector3.zero;
 	}
+	public void move(Vector3 start, Vector3 target, float duration, float offset, int keyframe, bool loop,
+		bool fixedTick, KeyFrameCallback doing, KeyFrameCallback done)
+	{
+		mUpdateInFixedTick = fixedTick;
+		setDoingCallback(doing);
+		setDoneCallback(done);
+		setActive(true);
+		mTarget = target;
+		mStart = start;
+		play(keyframe, loop, duration, offset);
+		if (mPlayState == PLAY_STATE.PLAY)
+		{
+			mTransformable.setNeedUpdate(true);
+		}
+	}
 	// 从当前位置重定向，已有直线移动无需重新查找曲线和重复应用起点。
 	public void retarget(Vector3 current, Vector3 target, float duration)
 	{

@@ -19,18 +19,7 @@ public class CmdTransformableMove
 			return;
 		}
 		obj.getOrAddComponent(out COMTransformableMove com);
-		com.setUpdateInFixedTick(updateInFixedTick);
-		com.setDoingCallback(doingCallback);
-		com.setDoneCallback(doneCallback);
-		com.setActive(true);
-		com.setTarget(targetPos);
-		com.setStart(startPos);
-		com.play(keyframe, loop, onceLength, offset);
-		if (com.getState() == PLAY_STATE.PLAY)
-		{
-			// 需要启用组件更新时,则开启组件拥有者的更新,后续也不会再关闭
-			obj.setNeedUpdate(true);
-		}
+		com.move(startPos, targetPos, onceLength, offset, keyframe, loop, updateInFixedTick, doingCallback, doneCallback);
 	}
 	public static void execute(ITransformable obj, Vector3 startPos)
 	{
