@@ -356,6 +356,19 @@ public class COMCharacterStateMachine : GameComponent
 	// 保持原来的类型和状态顺序，收集完再触发退出回调。单个冲突不申请临时列表。
 	private void removeConflicts(HashSet<Type> conflicts)
 	{
+		// 只有一个状态时，直接查当前状态，无需遍历已清空的历史类型。
+		if (mStateMap.Count == 1)
+		{
+			foreach (var item in mStateMap)
+			{
+				CharacterState active = item.Value;
+				if (active.isActive() && conflicts.Contains(active.GetType()))
+				{
+					removeState(active, true);
+				}
+				return;
+			}
+		}
 		CharacterState first = null;
 		List<CharacterState> others = null;
 		foreach (var item in mStateTypeList.getMainList())
