@@ -47,8 +47,8 @@ public class AnimControl : ClassObject
 			mCurTime += elapsedTime;
 			if (mCurTime > mInterval)
 			{
-				// 一帧时间内可能会跳过多帧序列帧
-				int elapsedFrames = (int)mCurTime.divide(mInterval);
+				// 保留近零间隔时不跨帧的规则。
+				int elapsedFrames = mInterval > 0.0001f ? (int)(mCurTime / mInterval) : 0;
 				mCurTime -= elapsedFrames * mInterval;
 				int realEndIndex = getRealEndIndex();
 				if (mPlayDirection)
