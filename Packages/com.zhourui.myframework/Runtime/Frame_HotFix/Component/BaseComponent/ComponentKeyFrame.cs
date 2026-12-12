@@ -114,7 +114,7 @@ public class ComponentKeyFrame : GameComponent, IComponentBreakable
 			logError("offset must be less than onceLength!");
 		}
 		mOnceLength = onceLength;
-		mInverseOnceLength = mOnceLength.inverse();
+		mInverseOnceLength = 1.0f / onceLength;
 		mPlayState = PLAY_STATE.PLAY;
 		mLoop = loop;
 		mOffset = offset;
