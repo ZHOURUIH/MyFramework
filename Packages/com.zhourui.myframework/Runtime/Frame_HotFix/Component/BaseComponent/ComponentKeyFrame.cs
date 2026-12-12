@@ -167,7 +167,10 @@ public class ComponentKeyFrame : GameComponent, IComponentBreakable
 	}
 	public void setDoingCallback(KeyFrameCallback callback)
 	{
-		setCallback(callback, ref mDoingCallback, this);
+		if (mDoingCallback != null || callback != null)
+		{
+			setCallback(callback, ref mDoingCallback, this);
+		}
 	}
 	public void setDoneCallback(KeyFrameCallback callback)
 	{
@@ -227,10 +230,13 @@ public class ComponentKeyFrame : GameComponent, IComponentBreakable
 	}
 	protected static void setCallback(KeyFrameCallback callback, ref KeyFrameCallback curCallback, ComponentKeyFrame com)
 	{
-		KeyFrameCallback tempCallback = curCallback;
-		curCallback = null;
-		// 如果回调函数当前不为空,则是中断了正在进行的变化
-		tempCallback?.Invoke(com, true);
+		if (curCallback != null)
+		{
+			// 先清空旧回调，允许中断通知里重新播放。
+			KeyFrameCallback tempCallback = curCallback;
+			curCallback = null;
+			tempCallback(com, true);
+		}
 		curCallback = callback;
 	}
 	protected virtual void applyTrembling(float value) { }
