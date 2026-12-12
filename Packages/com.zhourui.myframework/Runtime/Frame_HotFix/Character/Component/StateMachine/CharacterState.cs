@@ -26,8 +26,11 @@ public class CharacterState : ClassObject
 	public override void destroy()
 	{
 		base.destroy();
-		mWillRemoveCallbackList.forValue(item => UN_LIST(item));
-		mWillRemoveCallbackList?.Clear();
+		if (mWillRemoveCallbackList != null)
+		{
+			mWillRemoveCallbackList.forValue(item => UN_LIST(item));
+			mWillRemoveCallbackList.Clear();
+		}
 	}
 	public virtual void setCharacter(Character character) { mCharacter = character; }
 	// 当前是否可以进入该状态
@@ -105,12 +108,16 @@ public class CharacterState : ClassObject
 	}
 	public void callWillRemoveCallback()
 	{
-		foreach (var item in mWillRemoveCallbackList.safe())
+		if (mWillRemoveCallbackList == null)
+		{
+			return;
+		}
+		foreach (var item in mWillRemoveCallbackList)
 		{
 			item.Value.For(callback => callback(this));
 			UN_LIST(item.Value);
 		}
-		mWillRemoveCallbackList?.Clear();
+		mWillRemoveCallbackList.Clear();
 	}
 	//------------------------------------------------------------------------------------------------------------------------------
 	// 要在当前状态中移除自身,可以使用removeSelf,或者直接将mStateTime设置为0,将时间设置为0最安全
