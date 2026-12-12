@@ -204,9 +204,13 @@ public class ComponentKeyFrame : GameComponent, IComponentBreakable
 		mDoingCallback?.Invoke(this, false);
 		if (done)
 		{
+			// 正在播放时 setActive(false) 已应用终值。零时长且原本停止时才需要强制应用。
+			bool stopped = mPlayState == PLAY_STATE.STOP;
 			setActive(false);
-			// 强制停止组件
-			stop(true);
+			if (stopped)
+			{
+				stop(true);
+			}
 			doneCallback(ref mDoneCallback, this, false);
 		}
 	}
