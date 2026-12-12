@@ -33,7 +33,7 @@ public class Transformable : ComponentOwner, ITransformable
 	{
 		base.update(elapsedTime);
 		// 检测世界缩放值是否有变化
-		if (!mWorldScaleModifyCallback.isEmpty())
+		if (mWorldScaleModifyCallback?.Count > 0)
 		{
 			Vector3 worldScale = getWorldScale();
 			if (!mLastWorldScale.isEqual(worldScale))
