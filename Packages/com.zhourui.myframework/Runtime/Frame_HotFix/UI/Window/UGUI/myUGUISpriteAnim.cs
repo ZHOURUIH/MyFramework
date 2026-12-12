@@ -8,7 +8,8 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 	protected List<BoolCallback> mPlayEndCallbackList;		// 一个序列播放完时的回调函数,只在非循环播放状态下有效
 	protected List<BoolCallback> mPlayingCallbackList;		// 一个序列正在播放时的回调函数
 	protected List<Vector2> mTexturePosList;                // 每一帧的位置偏移列表
-	protected List<Sprite> mSpriteList = new();             // 序列帧图片列表
+	protected List<Sprite> mSpriteList = new();             // 窗口自行提供的序列帧
+	private List<Sprite> mAtlasFrames;                     // 图集持有的序列帧，只读共享
 	protected AnimControl mControl = new();                 // 序列帧控制器
 	protected string mTextureSetName;                       // 序列帧名字
 	protected EFFECT_ALIGN mEffectAlign;                    // 图片的位置对齐方式
@@ -31,13 +32,14 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 	public override void destroy()
 	{
 		base.destroy();
+		mAtlasFrames = null;
 		mSpriteList.Clear();
 		mTextureSetName = null;
 	}
 	public override void update(float elapsedTime)
 	{
 		base.update(elapsedTime);
-		if (mSpriteList.Count == 0)
+		if (getTextureFrameCount() == 0)
 		{
 			setSpriteName(null);
 		}
@@ -77,11 +79,12 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 		{
 			return;
 		}
+		mAtlasFrames = null;
 		mSpriteList.Clear();
 		mTextureSetName = textureSetName;
 		if (mAtlasPtr != null && mAtlasPtr.isValid() && !mTextureSetName.isEmpty())
 		{
-			mSpriteList.AddRange(mAtlasPtr.getAtlas().getAnimationSpriteList(mTextureSetName));
+			mAtlasFrames = mAtlasPtr.getAtlas().getAnimationSpriteList(mTextureSetName);
 			if (getTextureFrameCount() == 0)
 			{
 				logError("invalid sprite anim! atlas : " + mAtlasPtr.getFilePath() + ", anim set : " + textureSetName);
@@ -90,7 +93,7 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 		mControl.setFrameCount(getTextureFrameCount(), applyFrame);
 	}
 	public string getTextureSet()					{ return mTextureSetName; }
-	public int getTextureFrameCount()				{ return mSpriteList.Count; }
+	public int getTextureFrameCount()				{ return (mAtlasFrames ?? mSpriteList).Count; }
 	public List<Vector2> getTexturePosList()		{ return mTexturePosList; }
 	public LOOP_MODE getLoop()						{ return mControl.getLoop(); }
 	public float getInterval()						{ return mControl.getInterval(); }
@@ -155,12 +158,13 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 	//------------------------------------------------------------------------------------------------------------------------------
 	protected void onPlaying(int frame, bool isPlaying)
 	{
-		int spriteCount = mSpriteList.Count;
+		var frames = mAtlasFrames ?? mSpriteList;
+		int spriteCount = frames.Count;
 		if (frame >= spriteCount)
 		{
 			return;
 		}
-		setSprite(mSpriteList[frame]);
+		setSprite(frames[frame]);
 		// 使用位置列表进行校正
 		if (mEffectAlign == EFFECT_ALIGN.POSITION_LIST)
 		{

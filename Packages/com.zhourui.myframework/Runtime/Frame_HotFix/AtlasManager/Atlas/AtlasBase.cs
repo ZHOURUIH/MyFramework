@@ -32,7 +32,7 @@ public abstract class AtlasBase
 		mSpriteSet.add(sprite);
 		mAnimationSpriteList?.Clear();
 	}
-	// 同一图集的动画序列只解析一次,调用者复制到自己的播放列表。
+	// 同一图集的动画序列只解析一次，播放时只读共享。
 	public List<Sprite> getAnimationSpriteList(string textureSetName)
 	{
 		mAnimationSpriteList ??= new();
