@@ -330,6 +330,10 @@ public class Transformable : ComponentOwner, ITransformable
 	private void applyPosition(Vector3 pos)
 	{
 		mTransform.localPosition = pos;
+		notifyLocalPositionChanged(pos);
+	}
+	protected virtual void notifyLocalPositionChanged(Vector3 pos)
+	{
 		if (mPositionModifyCallback == null)
 		{
 			return;
@@ -393,10 +397,7 @@ public class Transformable : ComponentOwner, ITransformable
 			return;
 		}
 		mTransform.position = pos;
-		foreach (Action item in mPositionModifyCallback.safe())
-		{
-			item?.Invoke();
-		}
+		notifyLocalPositionChanged(mTransform.localPosition);
 	}
 	public void setWorldRotation(Vector3 rot)
 	{
@@ -509,10 +510,7 @@ public class Transformable : ComponentOwner, ITransformable
 			return;
 		}
 		mTransform.RotateAround(point, axis, angle);
-		foreach (Action item in mPositionModifyCallback.safe())
-		{
-			item?.Invoke();
-		}
+		notifyLocalPositionChanged(mTransform.localPosition);
 		foreach (Action item in mRotationModifyCallback.safe())
 		{
 			item?.Invoke();
@@ -561,10 +559,7 @@ public class Transformable : ComponentOwner, ITransformable
 		mTransform.localPosition = Vector3.zero;
 		mTransform.localEulerAngles = Vector3.zero;
 		mTransform.localScale = Vector3.one;
-		foreach (Action item in mPositionModifyCallback.safe())
-		{
-			item?.Invoke();
-		}
+		notifyLocalPositionChanged(Vector3.zero);
 		foreach (Action item in mRotationModifyCallback.safe())
 		{
 			item?.Invoke();
