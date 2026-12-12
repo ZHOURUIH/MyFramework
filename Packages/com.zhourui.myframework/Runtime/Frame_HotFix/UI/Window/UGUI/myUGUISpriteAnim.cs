@@ -184,7 +184,7 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 				setPositionY((getSize().y - parent.getSize().y) * 0.5f);
 			}
 		}
-		if (mPlayingCallbackList == null)
+		if (mPlayingCallbackList == null || mPlayingCallbackList.Count == 0)
 		{
 			return;
 		}
