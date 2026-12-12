@@ -82,18 +82,9 @@ public abstract class ComponentOwner : CommandReceiver
 		for (int i = 0; i < count && i < list.Count && !mHasDestroy && mAssignID == assignID; ++i)
 		{
 			GameComponent com = list[i];
-			if (com != null && com.canUpdate() && (mDisableTypeList == null || !mDisableTypeList.Contains(com.getType())))
+			if (com != null && (mDisableTypeList == null || !mDisableTypeList.Contains(com.getType())))
 			{
-				float time = com.isIgnoreTimeScale() ? mGameFrameworkHotFix.getUnscaledTime() : elapsedTime;
-				if (GameFrameworkHotFix.mProfileComponents)
-				{
-					using var b = new ProfilerScope(com.getTypeName());
-					com.update(time);
-				}
-				else
-				{
-					com.update(time);
-				}
+				com.updateIfActive(elapsedTime);
 			}
 		}
 	}

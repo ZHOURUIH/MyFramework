@@ -21,6 +21,24 @@ public abstract class GameComponent : ClassObject
 		base.destroy();
 		mComponentOwner = null;
 	}
+	internal void updateIfActive(float elapsedTime)
+	{
+		if (!mActive || mHasDestroy)
+		{
+			return;
+		}
+		if (mIgnoreTimeScale)
+		{
+			elapsedTime = FrameBaseHotFix.mGameFrameworkHotFix.getUnscaledTime();
+		}
+		if (GameFrameworkHotFix.mProfileComponents)
+		{
+			using var a = new ProfilerScope(getTypeName());
+			update(elapsedTime);
+			return;
+		}
+		update(elapsedTime);
+	}
 	internal bool canUpdate() { return mActive && !mHasDestroy; }
 	public bool isActive() { return mActive; }
 	public override void resetProperty() 
