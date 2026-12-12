@@ -9,6 +9,7 @@ public abstract class ComponentOwner : CommandReceiver
 {
 	private static readonly Dictionary<Type, bool> mLateUpdateTypes = new();
 	private List<GameComponent> mLateUpdateList;
+	private List<GameComponent> mBreakableList;
 	protected List<ClassObjectCallback> mDestroyCallbackList;				// 监听对象销毁的列表
 	protected SafeDictionary<Type, GameComponent> mAllComponentTypeList;	// 组件类型列表,first是组件的类型名
 	protected SafeList<GameComponent> mComponentList;						// 组件列表,保存着组件之间的更新顺序
@@ -27,6 +28,7 @@ public abstract class ComponentOwner : CommandReceiver
 		}
 		mComponentList?.clear();
 		mLateUpdateList?.Clear();
+		mBreakableList?.Clear();
 		mDontAutoCreateType?.Clear();
 		mDisableTypeList?.Clear();
 		mDestroying = false;
@@ -336,6 +338,7 @@ public abstract class ComponentOwner : CommandReceiver
 		mAllComponentTypeList?.clear();
 		mComponentList?.clear();
 		mLateUpdateList?.Clear();
+		mBreakableList?.Clear();
 		mDontAutoCreateType?.Clear();
 		mDisableTypeList?.Clear();
 		//mTypeName = null;
@@ -352,6 +355,11 @@ public abstract class ComponentOwner : CommandReceiver
 		mAllComponentTypeList ??= new();
 		Type type = com.GetType();
 		mAllComponentTypeList.add(type, com);
+		if (com is IComponentBreakable)
+		{
+			mBreakableList ??= new();
+			mBreakableList.Add(com);
+		}
 		// 只有重写了后更新的组件需要第二次遍历，注册时按类型判断一次。
 		if (!mLateUpdateTypes.TryGetValue(type, out bool late))
 		{
@@ -366,20 +374,19 @@ public abstract class ComponentOwner : CommandReceiver
 	}
 	protected void breakComponent<T>(GameComponent exceptComponent)
 	{
-		if (mDestroying)
+		if (mDestroying || mBreakableList == null || (mBreakableList.Count == 1 && mBreakableList[0] == exceptComponent))
 		{
 			return;
 		}
-		// 中断所有可中断的组件
-		foreach (var item in mAllComponentTypeList)
+		// 和 update 一样固定本轮上限，回调中新添加的组件不参与本轮中断。
+		int count = mBreakableList.Count;
+		long assignID = mAssignID;
+		for (int i = 0; i < count && i < mBreakableList.Count && !mHasDestroy && mAssignID == assignID; ++i)
 		{
-			GameComponent com = item.Value;
-			if (com.isActive() &&
-				com is T &&
-				com is IComponentBreakable comBreakable &&
-				com != exceptComponent)
+			GameComponent com = mBreakableList[i];
+			if (com != exceptComponent && com is T && com.isActive())
 			{
-				comBreakable.notifyBreak();
+				((IComponentBreakable)com).notifyBreak();
 				com.setActive(false);
 			}
 		}
