@@ -318,7 +318,16 @@ public class Transformable : ComponentOwner, ITransformable
 			return;
 		}
 		mTransform.localPosition = pos;
-		foreach (Action item in mPositionModifyCallback.safe())
+		if (mPositionModifyCallback == null)
+		{
+			return;
+		}
+		if (mPositionModifyCallback.Count == 1)
+		{
+			mPositionModifyCallback[0]?.Invoke();
+			return;
+		}
+		foreach (Action item in mPositionModifyCallback)
 		{
 			item?.Invoke();
 		}
