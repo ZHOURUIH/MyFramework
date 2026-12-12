@@ -41,12 +41,13 @@ public class AnimControl : ClassObject
 		{
 			return;
 		}
-		int lastIndex = mCurTextureIndex;
+		int lastIndex;
 		if (mTextureCount > 0 && mInterval > 0.0f)
 		{
 			mCurTime += elapsedTime;
 			if (mCurTime > mInterval)
 			{
+				lastIndex = mCurTextureIndex;
 				// 保留近零间隔时不跨帧的规则。
 				int elapsedFrames = mInterval > 0.0001f ? (int)(mCurTime / mInterval) : 0;
 				mCurTime -= elapsedFrames * mInterval;
@@ -104,9 +105,14 @@ public class AnimControl : ClassObject
 					}
 				}
 			}
+			else
+			{
+				return;
+			}
 		}
 		else
 		{
+			lastIndex = mCurTextureIndex;
 			mCurTextureIndex = 0;
 		}
 		if (lastIndex != mCurTextureIndex)
