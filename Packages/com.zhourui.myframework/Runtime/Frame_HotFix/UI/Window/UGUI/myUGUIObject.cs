@@ -414,7 +414,11 @@ public class myUGUIObject : Transformable, IMouseEventCollect
 	}
 	public override void update(float elapsedTime)
 	{
-		base.update(elapsedTime);
+		// 纯窗口动画不需要遍历空组件或检查未监听的世界缩放。
+		if (mComponentList != null || mWorldScaleModifyCallback?.Count > 0)
+		{
+			base.update(elapsedTime);
+		}
 		if (mNeedEnsureColliderSize)
 		{
 			ensureColliderSize();
