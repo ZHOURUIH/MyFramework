@@ -239,27 +239,14 @@ public class ComponentKeyFrame : GameComponent, IComponentBreakable
 		mCurrentTime += elapsedTime;
 		mPlayedTime += elapsedTime;
 		bool done = false;
-		// 无限播放当前震动
-		if (mPlayLength < 0.0f)
+		if (mPlayLength >= 0.0f && mPlayedTime > mPlayLength)
 		{
-			if (mCurrentTime > mOnceLength)
-			{
-				mCurrentTime = 0.0f;
-			}
+			done = true;
+			mCurrentTime = mOffset + mPlayLength;
 		}
-		// 播放固定长度的震动
-		else
+		else if (mCurrentTime > mOnceLength)
 		{
-			// 超过时间则停止,暂时不播放最后一帧
-			if (mPlayedTime > mPlayLength)
-			{
-				done = true;
-				mCurrentTime = mOffset + mPlayLength;
-			}
-			else if (mCurrentTime > mOnceLength)
-			{
-				mCurrentTime = 0.0f;
-			}
+			mCurrentTime = 0.0f;
 		}
 		mCurValue = mKeyFrame.evaluate(mCurrentTime * mInverseOnceLength);
 		applyTrembling(mCurValue);
