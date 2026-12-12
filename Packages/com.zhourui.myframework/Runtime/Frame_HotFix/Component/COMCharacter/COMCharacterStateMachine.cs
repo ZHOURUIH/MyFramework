@@ -10,7 +10,8 @@ public class COMCharacterStateMachine : GameComponent
 {
 	protected SafeDictionary<Type, SafeList<CharacterState>> mStateTypeList = new();	// 以状态类型为索引的状态列表
 	protected Dictionary<long, CharacterState> mStateMap = new();                       // 以状态唯一ID为索引的列表,只用来根据ID查找状态
-	protected SafeList<CharacterState> mStateTickList = new();							// 以状态唯一ID为索引的列表,用来更新遍历,只存储需要调用update的状态
+	private readonly List<CharacterState> mStateTickList = new();	// 只存储需要更新的状态
+	private readonly List<CharacterState> mTickSnapshot = new();	// 多个状态同时更新时保留本轮快照
 	protected Dictionary<Type, int> mGroupStateCountList = new();						// 存储每个状态组中拥有的状态数量,key是组类型,value是当前该组中拥有的状态数量
 	protected Action mStateChangedCallback;												// 当状态改变时的回调,新增或者删除
 	protected Character mCharacter;														// 状态机所属角色
@@ -24,7 +25,8 @@ public class COMCharacterStateMachine : GameComponent
 		base.resetProperty();
 		mStateTypeList.clear();
 		mStateMap.Clear();
-		mStateTickList.clear();
+		mStateTickList.Clear();
+		mTickSnapshot.Clear();
 		mGroupStateCountList.Clear();
 		mStateChangedCallback = null;
 		mCharacter = null;
@@ -41,7 +43,8 @@ public class COMCharacterStateMachine : GameComponent
 		}
 		mStateTypeList.clear();
 		mStateMap.Clear();
-		mStateTickList.clear();
+		mStateTickList.Clear();
+		mTickSnapshot.Clear();
 		mGroupStateCountList.Clear();
 	}
 	public override void destroy()
@@ -52,35 +55,57 @@ public class COMCharacterStateMachine : GameComponent
 	public override void update(float elapsedTime)
 	{
 		base.update(elapsedTime);
-		foreach (CharacterState state in mStateTickList)
+		if (mStateTickList.Count > 0)
 		{
-			if (isDestroy() || !state.isActive() || state.isDestroy())
-			{
-				continue;
-			}
-			if (state.isJustEnter())
-			{
-				state.setJustEnter(false);
-				continue;
-			}
-			state.update(state.isIgnoreTimeScale() ? mGameFrameworkHotFix.getUnscaledTime() : elapsedTime);
+			tickStates(elapsedTime, false);
 		}
 	}
 	public override void fixedUpdate(float elapsedTime)
 	{
 		base.fixedUpdate(elapsedTime);
-		foreach (CharacterState state in mStateTickList)
+		if (mStateTickList.Count > 0)
 		{
-			if (isDestroy() || !state.isActive() || state.isDestroy())
+			tickStates(elapsedTime, true);
+		}
+	}
+	private void tickStates(float elapsedTime, bool fixedTick)
+	{
+		// 单个状态用局部引用即可。多个状态在更新期间可能被移除或唤醒，新状态从下一轮开始更新。
+		if (mTickSnapshot.Count > 0)
+		{
+			return;
+		}
+		mTickSnapshot.AddRange(mStateTickList);
+		try
+		{
+			for (int i = 0; i < mTickSnapshot.Count; ++i)
 			{
-				continue;
+				updateState(mTickSnapshot[i], elapsedTime, fixedTick);
 			}
-			if (state.isJustEnter())
-			{
-				state.setJustEnter(false);
-				continue;
-			}
+		}
+		finally
+		{
+			mTickSnapshot.Clear();
+		}
+	}
+	private void updateState(CharacterState state, float elapsedTime, bool fixedTick)
+	{
+		if (mHasDestroy || !state.isActive() || state.isDestroy())
+		{
+			return;
+		}
+		if (state.isJustEnter())
+		{
+			state.setJustEnter(false);
+			return;
+		}
+		if (fixedTick)
+		{
 			state.fixedUpdate(elapsedTime);
+		}
+		else
+		{
+			state.update(state.isIgnoreTimeScale() ? mGameFrameworkHotFix.getUnscaledTime() : elapsedTime);
 		}
 	}
 	public T addStateIfNotExist<T>() where T : CharacterState
@@ -452,7 +477,7 @@ public class COMCharacterStateMachine : GameComponent
 	}
 	protected void addStateToList(CharacterState state)
 	{
-		mStateTickList.add(state);
+		mStateTickList.Add(state);
 		Type type = state.GetType();
 		if (!mStateTypeList.tryGetValue(type, out var stateList))
 		{
@@ -474,7 +499,7 @@ public class COMCharacterStateMachine : GameComponent
 		{
 			return false;
 		}
-		mStateTickList.remove(state);
+		mStateTickList.Remove(state);
 		Type type = state.GetType();
 		mStateTypeList.tryGetValue(type, out var stateList);
 		if (stateList == null)
