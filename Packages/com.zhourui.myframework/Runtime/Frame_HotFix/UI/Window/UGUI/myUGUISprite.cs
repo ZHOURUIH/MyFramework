@@ -209,11 +209,8 @@ public class myUGUISprite : myUGUIObject, IShaderWindow
 	}
 	public Vector2 getSpriteSize()
 	{
-		if (mSpriteRenderer == null || mSpriteRenderer.sprite == null)
-		{
-			return Vector2.zero;
-		}
-		return mSpriteRenderer.sprite.rect.size;
+		Sprite sprite = mSpriteRenderer != null ? mSpriteRenderer.sprite : null;
+		return sprite != null ? sprite.rect.size : Vector2.zero;
 	}
 	public SpriteRenderer getSpriteRenderer()		{ return mSpriteRenderer; }
 	public Sprite getSprite()						{ return mSpriteRenderer.sprite; }
@@ -378,12 +375,5 @@ public class myUGUISprite : myUGUIObject, IShaderWindow
 		mOriginSpriteName = mOriginSpriteName.rangeToLastInclude(key);
 	}
 	//------------------------------------------------------------------------------------------------------------------------------
-	protected override Vector2 generateColliderSize()
-	{
-		if (mSpriteRenderer == null || mSpriteRenderer.sprite == null)
-		{
-			return Vector2.zero;
-		}
-		return mSpriteRenderer.sprite.rect.size;
-	}
+	protected override Vector2 generateColliderSize() { return getSpriteSize(); }
 }
