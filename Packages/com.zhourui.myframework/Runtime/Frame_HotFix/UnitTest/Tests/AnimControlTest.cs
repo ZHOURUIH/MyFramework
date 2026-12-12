@@ -9,6 +9,7 @@ public static class AnimControlTest
 		testDefaultState();
 		testResetProperty();
 		testPlay();
+		testPlayFromStart();
 		testPause();
 		testStop();
 		testStopNoReset();
@@ -49,6 +50,23 @@ public static class AnimControlTest
 		assertTrue(ac.isAutoResetIndex(), "默认 autoReset=true");
 		assertEqual(0, ac.getTextureFrameCount(), "默认 frameCount=0");
 		assertEqual(0, ac.getCurFrameIndex(), "默认 curFrameIndex=0");
+	}
+
+	private static void testPlayFromStart()
+	{
+		var ac = new AnimControl();
+		ac.setFrameCount(8);
+		ac.setStartIndex(2);
+		ac.setCurFrameIndex(6);
+		int calls = 0;
+		ac.setPlayingCallback((index, playing) => ++calls);
+		ac.setFrameCount(4, false);
+		ac.playFromStart();
+		assertEqual(1, calls, "切换序列只应用一次首帧");
+		assertEqual(2, ac.getCurFrameIndex(), "从指定起点播放");
+		assertEqual(PLAY_STATE.PLAY, ac.getPlayState(), "切换后继续播放");
+		ac.playFromStart();
+		assertEqual(2, calls, "重播也只应用一次首帧");
 	}
 
 	private static void testResetProperty()
