@@ -286,6 +286,11 @@ public abstract class ComponentOwner : CommandReceiver
 	}
 	public void notifyComponentStart(GameComponent com)
 	{
+		// 没有其他可打断组件时，无需逐项匹配变换接口。
+		if (mDestroying || mBreakableList == null || (mBreakableList.Count == 1 && mBreakableList[0] == com))
+		{
+			return;
+		}
 		if (com is IComponentModifyAlpha)
 		{
 			breakComponent<IComponentModifyAlpha>(com);
@@ -374,10 +379,6 @@ public abstract class ComponentOwner : CommandReceiver
 	}
 	protected void breakComponent<T>(GameComponent exceptComponent)
 	{
-		if (mDestroying || mBreakableList == null || (mBreakableList.Count == 1 && mBreakableList[0] == exceptComponent))
-		{
-			return;
-		}
 		// 和 update 一样固定本轮上限，回调中新添加的组件不参与本轮中断。
 		int count = mBreakableList.Count;
 		long assignID = mAssignID;
