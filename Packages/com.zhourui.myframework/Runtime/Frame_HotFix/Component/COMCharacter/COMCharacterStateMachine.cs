@@ -71,6 +71,11 @@ public class COMCharacterStateMachine : GameComponent
 	private void tickStates(float elapsedTime, bool fixedTick)
 	{
 		// 单个状态用局部引用即可。多个状态在更新期间可能被移除或唤醒，新状态从下一轮开始更新。
+		if (mStateTickList.Count == 1)
+		{
+			updateState(mStateTickList[0], elapsedTime, fixedTick);
+			return;
+		}
 		if (mTickSnapshot.Count > 0)
 		{
 			return;
