@@ -45,35 +45,46 @@ public class WindowStructPoolMap<Key, T> : WindowStructPoolBase where T : Window
 	public Dictionary<Key, T> getUsedList() { return mUsedItemList; }
 	public T newItem(Key key) { return newItem(mItemParent, key); }
 	// 固定层级的展示窗口按顺序分批，复用时仍留在原来的分组中。
-	public T newItemInCanvas(Key key, int capacity)
+	public T newItemInCanvas(Key key, int capacity, myUGUIObject root = null)
 	{
+		root ??= mItemParent;
 		if (mNewItemMoveToLast || capacity <= 0 || !mInited)
 		{
-			return newItem(key);
+			return newItem(root, key);
 		}
+		myUGUIObject previous = null;
 		if (mUnusedItemList.Count > 0 && mUnusedItemList.Peek() is WindowRecyclableUGUI item)
 		{
-			return newItem(item.getRoot().getParent(), key);
+			previous = item.getRoot().getParent();
+			if (previous?.getParent() == root && mCanvasList?.Contains(previous) == true)
+			{
+				return newItem(previous, key);
+			}
 		}
 		mCanvasList ??= new();
 		myUGUIObject parent = mCanvasList.Count > 0 ? mCanvasList[^1] : null;
 		// 其他窗口插入后开始新的一批，避免改变原有的前后遮挡关系。
-		if (parent == null || parent.getParent() != mItemParent || parent.getChildCount() >= capacity ||
-			parent.getSibling() != mItemParent.getChildCount() - 1)
+		if (parent == null || parent.getParent() != root || parent.getChildCount() >= capacity ||
+			parent.getSibling() != root.getChildCount() - 1)
 		{
 			GameObject go = new(mPreName + "Canvas", typeof(RectTransform), typeof(Canvas));
-			setNormalProperty(go, mItemParent.getGameObject());
-			go.layer = mItemParent.getGameObject().layer;
-			mScript.newObject(out parent, mItemParent, go);
+			setNormalProperty(go, root.getGameObject());
+			go.layer = root.getGameObject().layer;
+			mScript.newObject(out parent, root, go);
 			RectTransform rect = parent.getRectTransform();
-			rect.pivot = mItemParent.getRectTransform().pivot;
+			rect.pivot = root.getRectTransform().pivot;
 			rect.anchorMin = Vector2.zero;
 			rect.anchorMax = Vector2.one;
 			rect.sizeDelta = Vector2.zero;
 			rect.anchoredPosition3D = Vector3.zero;
 			mCanvasList.Add(parent);
 		}
-		return newItem(parent, key);
+		T result = newItem(parent, key);
+		if (previous != null && previous.getChildCount() == 0 && mCanvasList.Remove(previous))
+		{
+			LayoutScript.destroyObject(previous);
+		}
+		return result;
 	}
 	// 因为添加窗口可能会影响所有窗口的深度值,所以如果有需求,需要在完成添加窗口以后手动调用对象池的refreshUIDepth()来刷新深度
 	// 如果是调用了自动排列函数,则会在排列函数中自动调用刷新深度,无需再手动调用
