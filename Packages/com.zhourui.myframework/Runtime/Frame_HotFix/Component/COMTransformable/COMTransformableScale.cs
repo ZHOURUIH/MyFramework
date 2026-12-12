@@ -1,5 +1,4 @@
 ﻿using UnityEngine;
-using static MathUtility;
 
 // 缩放物体的组件
 public class COMTransformableScale : ComponentKeyFrame, IComponentModifyScale
@@ -17,6 +16,6 @@ public class COMTransformableScale : ComponentKeyFrame, IComponentModifyScale
 	//------------------------------------------------------------------------------------------------------------------------------
 	protected override void applyTrembling(float value)
 	{
-		(mComponentOwner as ITransformable).setScale(lerpSimple(mStart, mTarget, value));
+		(mComponentOwner as ITransformable).setScale(Vector3.LerpUnclamped(mStart, mTarget, value));
 	}
 }

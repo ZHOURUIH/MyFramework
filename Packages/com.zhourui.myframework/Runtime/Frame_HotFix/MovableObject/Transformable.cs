@@ -362,7 +362,11 @@ public class Transformable : ComponentOwner, ITransformable
 			return;
 		}
 		mTransform.localScale = scale;
-		foreach (Action item in mScaleModifyCallback.safe())
+		if (mScaleModifyCallback == null)
+		{
+			return;
+		}
+		foreach (Action item in mScaleModifyCallback)
 		{
 			item?.Invoke();
 		}
