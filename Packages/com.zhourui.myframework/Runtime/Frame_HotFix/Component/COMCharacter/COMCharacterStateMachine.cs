@@ -193,7 +193,7 @@ public class COMCharacterStateMachine : GameComponent
 				state.setStateTime(stateTime);
 			}
 		}
-		if (!canAddState(state))
+		if (!canAddState(state, type))
 		{
 			destroyState(state);
 			return null;
@@ -299,7 +299,7 @@ public class COMCharacterStateMachine : GameComponent
 	public T getFirstState<T>() where T : CharacterState { return getFirstState(typeof(T)) as T; }
 	public CharacterState getFirstState(Type type)
 	{
-		if (!mStateTypeList.tryGetValue(type, out var states))
+		if (!mStateTypeList.getMainList().TryGetValue(type, out var states))
 		{
 			return null;
 		}
@@ -365,23 +365,23 @@ public class COMCharacterStateMachine : GameComponent
 	{
 		UN_CLASS(ref state);
 	}
-	protected bool canAddState(CharacterState state)
+	protected bool canAddState(CharacterState state) { return canAddState(state, state.GetType()); }
+	private bool canAddState(CharacterState state, Type stateType)
 	{
 		if (mStateMap.Count == 0)
 		{
 			return state.canEnter();
 		}
-		Type stateType = state.GetType();
-		if (!mutexWithExistState(state, getFirstState(stateType), out _))
+		if (getFirstState(stateType) is CharacterState existing && !mutexWithExistState(state, existing, out _))
 		{
 			return false;
 		}
 		var blocked = mStateManager.getConflicts(stateType).mBlock;
 		if (blocked.Count > 0)
 		{
-			foreach (var item in mStateMap.Values)
+			foreach (var item in mStateMap)
 			{
-				if (item.isActive() && blocked.Contains(item.GetType()))
+				if (item.Value.isActive() && blocked.Contains(item.Value.GetType()))
 				{
 					return false;
 				}
