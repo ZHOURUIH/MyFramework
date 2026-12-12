@@ -79,8 +79,16 @@ public abstract class ComponentOwner : CommandReceiver
 			GameComponent com = list[i];
 			if (com != null && com.canUpdate() && (mDisableTypeList == null || !mDisableTypeList.Contains(com.getType())))
 			{
-				using var b = new ProfilerScope(com.getTypeName());
-				com.update(com.isIgnoreTimeScale() ? mGameFrameworkHotFix.getUnscaledTime() : elapsedTime);
+				float time = com.isIgnoreTimeScale() ? mGameFrameworkHotFix.getUnscaledTime() : elapsedTime;
+				if (GameFrameworkHotFix.mProfileComponents)
+				{
+					using var b = new ProfilerScope(com.getTypeName());
+					com.update(time);
+				}
+				else
+				{
+					com.update(time);
+				}
 			}
 		}
 	}

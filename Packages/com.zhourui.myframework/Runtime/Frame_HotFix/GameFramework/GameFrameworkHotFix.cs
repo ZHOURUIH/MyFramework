@@ -36,6 +36,7 @@ public class GameFrameworkHotFix : IFramework
 	protected bool mAllInited;														// 是否所有系统已经初始化完毕,初始化完毕才能执行update
 	protected bool mResourceAvailable;												// 资源是否已经可用
 	protected bool mIsDestroy;														// 框架是否已经被销毁
+	internal static bool mProfileComponents;										// 每帧只查询一次分析器状态，避免逐组件跨引擎调用
 	public static Action mOnDestroy;
 	public static Action<int, long, long, long, long> mOnMemoryModifiedCheck;
 	public static void startHotFix(Action callback)
@@ -53,6 +54,7 @@ public class GameFrameworkHotFix : IFramework
 	// 每帧更新所有框架组件
 	public void update(float elapsedTime)
 	{
+		mProfileComponents = isDevOrEditor() && UnityEngine.Profiling.Profiler.enabled;
 		++mFrameIndex;
 		++mCurFrameCount;
 		mFrameStartTime = DateTime.Now;
