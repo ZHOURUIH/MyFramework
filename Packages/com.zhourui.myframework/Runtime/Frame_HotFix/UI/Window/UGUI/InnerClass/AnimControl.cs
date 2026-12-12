@@ -141,10 +141,10 @@ public class AnimControl : ClassObject
 	{
 		mTextureCount = count;
 		// 重新判断起始下标和终止下标,确保下标不会越界
-		mStartIndex = mStartIndex.clamp(0, getTextureFrameCount() - 1);
+		mStartIndex = mStartIndex.clamp(0, count - 1);
 		if (mEndIndex >= 0)
 		{
-			mEndIndex = mEndIndex.clamp(0, getTextureFrameCount() - 1);
+			mEndIndex = mEndIndex.clamp(0, count - 1);
 		}
 		if (applyFrame && count > 0 && mStartIndex >= 0 && mStartIndex < count)
 		{
@@ -177,8 +177,10 @@ public class AnimControl : ClassObject
 	}
 	public void playFromStart()
 	{
+		mPlayState = PLAY_STATE.PLAY;
 		mCurTextureIndex = mStartIndex;
-		play();
+		mCurTime = 0.0f;
+		mPlayingCallback?.Invoke(mCurTextureIndex, false);
 	}
 	public void play()
 	{

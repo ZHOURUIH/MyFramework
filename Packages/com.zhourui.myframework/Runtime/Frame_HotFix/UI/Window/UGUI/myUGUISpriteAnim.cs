@@ -68,7 +68,8 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 	// 连续切换动作时合并选帧和播放，只通知一次首帧。
 	public void playFromStart(string textureSetName)
 	{
-		stop(false, false);
+		// 重播时不触发结束通知，直接丢弃上一次的结束回调。
+		mPlayEndCallbackList?.Clear();
 		setTextureSet(textureSetName, false);
 		mControl.playFromStart();
 	}
@@ -85,12 +86,12 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 		if (mAtlasPtr != null && mAtlasPtr.isValid() && !mTextureSetName.isEmpty())
 		{
 			mAtlasFrames = mAtlasPtr.getAtlas().getAnimationSpriteList(mTextureSetName);
-			if (getTextureFrameCount() == 0)
+			if (mAtlasFrames == null || mAtlasFrames.Count == 0)
 			{
 				logError("invalid sprite anim! atlas : " + mAtlasPtr.getFilePath() + ", anim set : " + textureSetName);
 			}
 		}
-		mControl.setFrameCount(getTextureFrameCount(), applyFrame);
+		mControl.setFrameCount((mAtlasFrames ?? mSpriteList).Count, applyFrame);
 	}
 	public string getTextureSet()					{ return mTextureSetName; }
 	public int getTextureFrameCount()				{ return (mAtlasFrames ?? mSpriteList).Count; }
