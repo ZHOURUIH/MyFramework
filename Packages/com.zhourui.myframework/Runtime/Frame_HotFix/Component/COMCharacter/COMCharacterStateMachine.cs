@@ -163,39 +163,31 @@ public class COMCharacterStateMachine : GameComponent
 			return null;
 		}
 
-		// 移除自身不可共存的状态
-		CharacterState existState = getFirstState(type);
-		if (existState != null)
+		// 空状态机可能保留已移除状态的类型索引，无需再查互斥关系。
+		CharacterState existState = null;
+		if (mStateMap.Count > 0)
 		{
-			mutexWithExistState(state, existState, out CharacterState needRemoveState);
-			if (needRemoveState != null)
+			// 移除自身不可共存的状态
+			existState = getFirstState(type);
+			if (existState != null)
 			{
-				removeState(needRemoveState, true);
-				if (existState == needRemoveState)
+				mutexWithExistState(state, existState, out CharacterState needRemoveState);
+				if (needRemoveState != null)
 				{
-					existState = null;
+					removeState(needRemoveState, true);
+					if (existState == needRemoveState)
+					{
+						existState = null;
+					}
 				}
 			}
-		}
 
-		// 移除状态组互斥的状态
-		List<CharacterState> tempList = null;
-		foreach (var itemList in mStateTypeList)
-		{
-			foreach (CharacterState item in itemList.Value)
+			var conflicts = mStateManager.getConflicts(type).mRemove;
+			if (conflicts.Count > 0)
 			{
-				if (item != state && item.isActive() && !mStateManager.allowKeepStateByGroup(type, item.GetType()))
-				{
-					tempList ??= LIST<CharacterState>();
-					tempList.Add(item);
-				}
+				removeConflicts(conflicts);
 			}
 		}
-		foreach (CharacterState item in tempList.safe())
-		{
-			removeState(item, true);
-		}
-		UN_LIST(ref tempList);
 
 		// 移除完状态以后,如果是叠加层数的buff,则需要通知当前buff有新的相同buff添加
 		if (existState != null && existState.getMutexType() == STATE_MUTEX.OVERLAP_LAYER)
@@ -339,28 +331,68 @@ public class COMCharacterStateMachine : GameComponent
 	}
 	protected bool canAddState(CharacterState state)
 	{
+		if (mStateMap.Count == 0)
+		{
+			return state.canEnter();
+		}
 		Type stateType = state.GetType();
 		if (!mutexWithExistState(state, getFirstState(stateType), out _))
 		{
 			return false;
 		}
-		// 检查是否有跟要添加的状态互斥且不能移除的状态
-		foreach (var itemList in mStateTypeList)
+		var blocked = mStateManager.getConflicts(stateType).mBlock;
+		if (blocked.Count > 0)
 		{
-			foreach (CharacterState item in itemList.Value)
+			foreach (var item in mStateMap.Values)
 			{
-				if (item != state && item.isActive() && !mStateManager.allowAddStateByGroup(stateType, item.GetType()))
+				if (item.isActive() && blocked.Contains(item.GetType()))
 				{
 					return false;
 				}
 			}
 		}
-		// 检查自身限制条件
-		if (!state.canEnter())
+		return state.canEnter();
+	}
+	// 保持原来的类型和状态顺序，收集完再触发退出回调。单个冲突不申请临时列表。
+	private void removeConflicts(HashSet<Type> conflicts)
+	{
+		CharacterState first = null;
+		List<CharacterState> others = null;
+		foreach (var item in mStateTypeList.getMainList())
 		{
-			return false;
+			if (item.Value.count() == 0 || !conflicts.Contains(item.Key))
+			{
+				continue;
+			}
+			foreach (var state in item.Value.getMainList())
+			{
+				if (!state.isActive())
+				{
+					continue;
+				}
+				if (first == null)
+				{
+					first = state;
+				}
+				else
+				{
+					others ??= LIST<CharacterState>();
+					others.Add(state);
+				}
+			}
 		}
-		return true;
+		if (first != null)
+		{
+			removeState(first, true);
+		}
+		if (others != null)
+		{
+			foreach (var state in others)
+			{
+				removeState(state, true);
+			}
+			UN_LIST(ref others);
+		}
 	}
 	// 是否因为与当前已存在的同类型的互斥而无法添加此状态,返回值表示是否可以添加新的状态,如果可添加,则needRemoveState返回需要被移除的状态
 	protected bool mutexWithExistState(CharacterState state, CharacterState existState, out CharacterState needRemoveState)
