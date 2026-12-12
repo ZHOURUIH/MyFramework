@@ -63,7 +63,15 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 			setEffectAlign(EFFECT_ALIGN.POSITION_LIST);
 		}
 	}
-	public void setTextureSet(string textureSetName)
+	// 连续切换动作时合并选帧和播放，只通知一次首帧。
+	public void playFromStart(string textureSetName)
+	{
+		stop(false, false);
+		setTextureSet(textureSetName, false);
+		mControl.playFromStart();
+	}
+	public void setTextureSet(string textureSetName) { setTextureSet(textureSetName, true); }
+	private void setTextureSet(string textureSetName, bool applyFrame)
 	{
 		if (mTextureSetName == textureSetName)
 		{
@@ -79,7 +87,7 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 				logError("invalid sprite anim! atlas : " + mAtlasPtr.getFilePath() + ", anim set : " + textureSetName);
 			}
 		}
-		mControl.setFrameCount(getTextureFrameCount());
+		mControl.setFrameCount(getTextureFrameCount(), applyFrame);
 	}
 	public string getTextureSet()					{ return mTextureSetName; }
 	public int getTextureFrameCount()				{ return mSpriteList.Count; }

@@ -136,7 +136,8 @@ public class AnimControl : ClassObject
 	public void setSpeed(float speed)				{ setInterval(speedToInterval(speed)); }
 	public void setPlayDirection(bool direction)	{ mPlayDirection = direction; }
 	public void setAutoHide(bool autoReset)			{ mAutoResetIndex = autoReset; }
-	public void setFrameCount(int count)
+	public void setFrameCount(int count) { setFrameCount(count, true); }
+	internal void setFrameCount(int count, bool applyFrame)
 	{
 		mTextureCount = count;
 		// 重新判断起始下标和终止下标,确保下标不会越界
@@ -145,7 +146,7 @@ public class AnimControl : ClassObject
 		{
 			mEndIndex = mEndIndex.clamp(0, getTextureFrameCount() - 1);
 		}
-		if (getTextureFrameCount() > 0 && mStartIndex >= 0 && mStartIndex < getTextureFrameCount())
+		if (applyFrame && count > 0 && mStartIndex >= 0 && mStartIndex < count)
 		{
 			mCurTextureIndex = mStartIndex;
 			mPlayingCallback?.Invoke(mCurTextureIndex, false);
@@ -173,6 +174,11 @@ public class AnimControl : ClassObject
 		}
 		// 中断序列帧播放时调用回调函数,只在非循环播放时才调用
 		mPlayEndCallback?.Invoke(callback, isBreak);
+	}
+	public void playFromStart()
+	{
+		mCurTextureIndex = mStartIndex;
+		play();
 	}
 	public void play()
 	{
