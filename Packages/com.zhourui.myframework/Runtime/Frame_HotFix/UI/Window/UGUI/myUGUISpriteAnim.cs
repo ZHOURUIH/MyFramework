@@ -182,7 +182,16 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 				setPositionY((getSize().y - parent.getSize().y) * 0.5f);
 			}
 		}
-		foreach (BoolCallback item in mPlayingCallbackList.safe())
+		if (mPlayingCallbackList == null)
+		{
+			return;
+		}
+		if (mPlayingCallbackList.Count == 1)
+		{
+			mPlayingCallbackList[0](false);
+			return;
+		}
+		foreach (BoolCallback item in mPlayingCallbackList)
 		{
 			item(false);
 		}
