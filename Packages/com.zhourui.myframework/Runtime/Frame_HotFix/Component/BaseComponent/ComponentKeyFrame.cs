@@ -8,6 +8,7 @@ public class ComponentKeyFrame : GameComponent, IComponentBreakable
 	protected KeyFrameCallback mDoingCallback;  // 变化中回调
 	protected KeyFrameCallback mDoneCallback;   // 变化完成时回调
 	protected MyCurve mKeyFrame;                // 当前使用的关键帧
+	protected bool mLinearCurve;                // 本次播放使用 0 到 1 的线性曲线
 	protected float mPlayLength;                // 小于0表示无限播放, 大于0表示播放length时长
 	protected float mStopValue;                 // 当组件停止时,需要应用的关键帧值
 	protected float mOnceLength;                // 关键帧长度默认为1秒
@@ -31,6 +32,7 @@ public class ComponentKeyFrame : GameComponent, IComponentBreakable
 	{
 		base.resetProperty();
 		mKeyFrame = null;
+		mLinearCurve = false;
 		mDoingCallback = null;
 		mDoneCallback = null;
 		mPlayLength = 0.0f;
@@ -90,6 +92,7 @@ public class ComponentKeyFrame : GameComponent, IComponentBreakable
 		}
 		setKeyframeID(keyframe);
 		mKeyFrame = mKeyFrameManager.getKeyFrame(mKeyframeID);
+		mLinearCurve = mKeyFrame?.GetType() == typeof(CurveZeroOne);
 		if (onceLength < 0.0f)
 		{
 			logError("onceLength can not be negative!");
@@ -104,7 +107,7 @@ public class ComponentKeyFrame : GameComponent, IComponentBreakable
 		}
 		else
 		{
-			mStopValue = mKeyFrame.evaluate(mKeyFrame.getLength());
+			mStopValue = mLinearCurve ? 1.0f : mKeyFrame.evaluate(mKeyFrame.getLength());
 		}
 		if (offset > onceLength)
 		{
@@ -134,6 +137,7 @@ public class ComponentKeyFrame : GameComponent, IComponentBreakable
 		}
 		mPlayState = PLAY_STATE.STOP;
 		mKeyFrame = null;
+		mLinearCurve = false;
 		mCurrentTime = 0.0f;
 		mPlayedTime = 0.0f;
 	}
@@ -249,7 +253,7 @@ public class ComponentKeyFrame : GameComponent, IComponentBreakable
 			mCurrentTime = 0.0f;
 		}
 		float progress = mCurrentTime * mInverseOnceLength;
-		mCurValue = mKeyFrame.GetType() == typeof(CurveZeroOne) ? progress : mKeyFrame.evaluate(progress);
+		mCurValue = mLinearCurve ? progress : mKeyFrame.evaluate(progress);
 		applyTrembling(mCurValue);
 		if (done || mDoingCallback != null)
 		{

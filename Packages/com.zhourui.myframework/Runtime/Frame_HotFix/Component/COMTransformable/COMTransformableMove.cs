@@ -16,7 +16,7 @@ public class COMTransformableMove : ComponentKeyFrame, IComponentModifyPosition
 	{
 		mStart = current;
 		mTarget = target;
-		if (mPlayState != PLAY_STATE.PLAY || mKeyframeID != KEY_CURVE.ZERO_ONE || mLoop ||
+		if (mPlayState != PLAY_STATE.PLAY || !mLinearCurve || mKeyframeID != KEY_CURVE.ZERO_ONE || mLoop ||
 			mOffset != 0.0f || mDoingCallback != null || duration <= 0.0001f || mUpdateInFixedTick)
 		{
 			play(KEY_CURVE.ZERO_ONE, false, duration, 0.0f);
