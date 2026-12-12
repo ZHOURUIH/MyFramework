@@ -95,13 +95,8 @@ public class COMCharacterStateMachine : GameComponent
 	}
 	private void updateState(CharacterState state, float elapsedTime, bool fixedTick)
 	{
-		if (mHasDestroy || !state.isActive() || state.isDestroy())
+		if (mHasDestroy || !state.beginTick(mStateTickList))
 		{
-			return;
-		}
-		if (state.isJustEnter())
-		{
-			state.setJustEnter(false);
 			return;
 		}
 		if (fixedTick)
@@ -504,7 +499,10 @@ public class COMCharacterStateMachine : GameComponent
 		{
 			return false;
 		}
-		mStateTickList.Remove(state);
+		if (!state.cancelSleep())
+		{
+			mStateTickList.Remove(state);
+		}
 		Type type = state.GetType();
 		mStateTypeList.tryGetValue(type, out var stateList);
 		if (stateList == null)

@@ -11,10 +11,25 @@ public class CharacterState : ClassObject
 	protected Character mCharacter;				// 状态所属角色
 	protected long mID;                         // 状态唯一ID
 	protected float mStateMaxTime = -1.0f;		// 状态最大持续时间,小于0表示无限制,实际只是一个数值备份
-	protected float mStateTime = -1.0f;			// 该状态持续的时间,小于0表示无限制,由于需要确保状态从进入到移除的时间一定大于mStateMaxTime,所以在设置状态时间时会有一定的修正
+	private List<CharacterState> mSleepingList;
+	private float mRemainingTime = -1.0f;
+	protected float mStateTime
+	{
+		get => mRemainingTime;
+		set
+		{
+			mRemainingTime = value;
+			if (value >= 0.0f && mSleepingList != null)
+			{
+				mSleepingList.Add(this);
+				mSleepingList = null;
+			}
+		}
+	}			// 该状态持续的时间,小于0表示无限制,由于需要确保状态从进入到移除的时间一定大于mStateMaxTime,所以在设置状态时间时会有一定的修正
 	protected int mMutexID;						// 互斥ID,在添加状态时,会判断相同互斥ID的状态是否需要移除,互斥ID相同的状态的互斥操作对应SAME_STATE_OPERATE枚举
 	protected bool mIgnoreTimeScale;			// 更新时是否忽略时间缩放
 	protected bool mActive = true;              // 状态是否激活
+	private static readonly Dictionary<System.Type, bool> mTickTypes = new();
 	protected bool mJustEnter;                  // 是否是这一帧进入的状态,用于避免进入后的同一帧进行第一次的update而导致的时间计算错误
 	protected BUFF_STATE_TYPE mBuffStateType;	// buff类型
 	protected STATE_MUTEX mMutexType;			// 该状态是否允许叠加
@@ -32,6 +47,23 @@ public class CharacterState : ClassObject
 			mWillRemoveCallbackList.Clear();
 		}
 	}
+	private bool hasCustomTick()
+	{
+		System.Type type = GetType();
+		if (!mTickTypes.TryGetValue(type, out bool tick))
+		{
+			tick = new System.Action<float>(update).Method.DeclaringType != typeof(CharacterState) ||
+				new System.Action<float>(fixedUpdate).Method.DeclaringType != typeof(CharacterState);
+			mTickTypes.Add(type, tick);
+		}
+		return tick;
+	}
+	internal bool cancelSleep()
+	{
+		bool sleeping = mSleepingList != null;
+		mSleepingList = null;
+		return sleeping;
+	}
 	public virtual void setCharacter(Character character) { mCharacter = character; }
 	// 当前是否可以进入该状态
 	public virtual bool canEnter() { return true; }
@@ -39,12 +71,32 @@ public class CharacterState : ClassObject
 	// 一般在子类的update最后再调用该父类的update,确保在移除状态后不会再执行update
 	public virtual void update(float elapsedTime)
 	{
-		if (tickTimerOnce(ref mStateTime, elapsedTime))
+		if (mStateTime >= 0.0f && tickTimerOnce(ref mRemainingTime, elapsedTime))
 		{
 			removeSelf();
 		}
 	}
 	public virtual void fixedUpdate(float elapsedTime) { }
+	// 普通更新和物理更新共用首次进入标志，只有激活的状态才消费它。
+	internal bool beginTick(List<CharacterState> list)
+	{
+		if (!mActive || mHasDestroy)
+		{
+			return false;
+		}
+		if (!mJustEnter)
+		{
+			return true;
+		}
+		mJustEnter = false;
+		// 仅有进入和离开回调的永久状态，消耗首次标志后休眠，设置倒计时会重新订阅。
+		if (mRemainingTime < 0.0f && !hasCustomTick())
+		{
+			list.Remove(this);
+			mSleepingList = list;
+		}
+		return false;
+	}
 	// isBreak表示是否是因为添加了互斥状态而退出的,willDestroy表示是否销毁了角色
 	public virtual void leave(bool isBreak, bool willDestroy, string param)
 	{
@@ -82,7 +134,8 @@ public class CharacterState : ClassObject
 		mParam = null;
 		mID = 0;
 		mStateMaxTime = -1.0f;
-		mStateTime = -1.0f;
+		mSleepingList = null;
+		mRemainingTime = -1.0f;
 		mMutexID = 0;
 		mIgnoreTimeScale = false;
 		mActive = true;
