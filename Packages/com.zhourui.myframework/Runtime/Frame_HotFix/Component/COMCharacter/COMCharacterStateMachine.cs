@@ -14,7 +14,6 @@ public class COMCharacterStateMachine : GameComponent
 	private CharacterState mLastState; // 仅在它是唯一剩余状态时直接使用
 	private bool mTicking;
 	private readonly List<CharacterState> mTickSnapshot = new();	// 多个状态同时更新时保留本轮快照
-	protected Dictionary<Type, int> mGroupStateCountList = new();						// 存储每个状态组中拥有的状态数量,key是组类型,value是当前该组中拥有的状态数量
 	protected Action mStateChangedCallback;												// 当状态改变时的回调,新增或者删除
 	protected Character mCharacter;														// 状态机所属角色
 	public override void init(ComponentOwner owner)
@@ -31,7 +30,6 @@ public class COMCharacterStateMachine : GameComponent
 		mLastState = null;
 		mTickSnapshot.Clear();
 		mTicking = false;
-		mGroupStateCountList.Clear();
 		mStateChangedCallback = null;
 		mCharacter = null;
 	}
@@ -50,7 +48,6 @@ public class COMCharacterStateMachine : GameComponent
 		mStateTickList.Clear();
 		mLastState = null;
 		mTickSnapshot.Clear();
-		mGroupStateCountList.Clear();
 	}
 	public override void destroy()
 	{
@@ -341,8 +338,26 @@ public class COMCharacterStateMachine : GameComponent
 		}
 	}
 	// 是否拥有该组的任意一个状态
-	public bool hasStateGroup<T>() where T : StateGroup { return mGroupStateCountList.get(typeof(T)) > 0; }
-	public bool hasStateGroup(Type group) { return mGroupStateCountList.get(group) > 0; }
+	public bool hasStateGroup<T>() where T : StateGroup { return hasStateGroup(typeof(T)); }
+	public bool hasStateGroup(Type group)
+	{
+		if (mStateMap.Count == 0 || mStateManager.getGroup(group) is not StateGroup stateGroup)
+		{
+			return false;
+		}
+		if (mStateMap.Count == 1 && mLastState != null)
+		{
+			return stateGroup.hasState(mLastState.GetType());
+		}
+		foreach (var item in mStateMap)
+		{
+			if (stateGroup.hasState(item.Value.GetType()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 	public bool hasState<T>() where T : CharacterState { return getFirstState(typeof(T)) != null; }
 	public bool hasState(Type state) { return getFirstState(state) != null; }
 	public void setStateChangedCallback(Action callback) { mStateChangedCallback = callback; }
@@ -504,12 +519,6 @@ public class COMCharacterStateMachine : GameComponent
 		stateList.add(state);
 		mStateMap.Add(state.getID(), state);
 		mLastState = state;
-
-		// 添加状态组计数
-		foreach (Type item in mStateManager.getGroupList(type).safe())
-		{
-			mGroupStateCountList.addOrIncreaseValue(item, 1);
-		}
 	}
 	protected bool removeStateFromList(CharacterState state)
 	{
@@ -532,12 +541,6 @@ public class COMCharacterStateMachine : GameComponent
 			logError("state type error:" + type.Name);
 		}
 		stateList?.remove(state);
-		
-		// 从状态组计数中移除
-		foreach (Type item in mStateManager.getGroupList(type).safe())
-		{
-			mGroupStateCountList.addOrIncreaseValue(item, -1);
-		}
 		return true;
 	}
 }
