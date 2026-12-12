@@ -69,7 +69,8 @@ public static class Vector3Extension
 	public static bool isGreater(this Vector3 vec0, Vector3 vec1) { return vec0.x > vec1.x && vec0.y > vec1.y && vec0.z > vec1.z; }
 	public static bool isEqual(this Vector3 vec0, Vector3 vec1, float precision = 0.0001f)
 	{
-		return (vec0.x - vec1.x).isZero(precision) && (vec0.y - vec1.y).isZero(precision) && (vec0.z - vec1.z).isZero(precision);
+		Vector3 delta = vec0 - vec1;
+		return Mathf.Abs(delta.x) <= precision && Mathf.Abs(delta.y) <= precision && Mathf.Abs(delta.z) <= precision;
 	}
 	public static Vector3 normalize(this Vector3 vec3)
 	{
