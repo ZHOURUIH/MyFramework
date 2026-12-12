@@ -70,6 +70,13 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 			setEffectAlign(EFFECT_ALIGN.POSITION_LIST);
 		}
 	}
+	public void playFromStart(string textureSetName, List<Vector2> positions, LOOP_MODE loop, float speed)
+	{
+		setTexturePosList(positions);
+		mControl.setLoop(loop);
+		mControl.setSpeed(speed);
+		playFromStart(textureSetName);
+	}
 	// 连续切换动作时合并选帧和播放，只通知一次首帧。
 	public void playFromStart(string textureSetName)
 	{
