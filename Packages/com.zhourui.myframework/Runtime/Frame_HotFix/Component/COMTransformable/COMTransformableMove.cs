@@ -3,11 +3,18 @@
 // 物体的平移组件,用于实现物体的平移功能
 public class COMTransformableMove : ComponentKeyFrame, IComponentModifyPosition
 {
+	private ITransformable mTransformable;
 	protected Vector3 mStart;   // 移动开始时的位置
 	protected Vector3 mTarget;	// 移动的目标位置
+	public override void init(ComponentOwner owner)
+	{
+		base.init(owner);
+		mTransformable = owner as ITransformable;
+	}
 	public override void resetProperty()
 	{
 		base.resetProperty();
+		mTransformable = null;
 		mStart = Vector3.zero;
 		mTarget = Vector3.zero;
 	}
@@ -31,6 +38,6 @@ public class COMTransformableMove : ComponentKeyFrame, IComponentModifyPosition
 	//------------------------------------------------------------------------------------------------------------------------------
 	protected override void applyTrembling(float value)
 	{
-		(mComponentOwner as ITransformable).setPosition(TweenUtility.Evaluate(mStart, mTarget, value));
+		mTransformable.setPosition(Vector3.LerpUnclamped(mStart, mTarget, value));
 	}
 }
