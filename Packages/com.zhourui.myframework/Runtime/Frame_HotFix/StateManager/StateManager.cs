@@ -6,6 +6,12 @@ using static FrameUtility;
 // 用作全局的状态管理,存储状态的类型相关信息
 public class StateManager : FrameSystem
 {
+	internal sealed class GroupConflicts
+	{
+		public readonly HashSet<Type> mBlock = new();
+		public readonly HashSet<Type> mRemove = new();
+	}
+	private readonly Dictionary<Type, GroupConflicts> mConflicts = new();
 	protected Dictionary<GROUP_MUTEX, Type> mGroupMutexList = new();	// 根据枚举查找互斥关系的对象类型
 	protected Dictionary<Type, List<Type>> mStateGroupList = new();		// 查找状态所在的所有组,key为状态类型,value为该状态所在的所有状态组
 	protected Dictionary<Type, StateGroup> mGroupStateList = new();		// 状态组列表
@@ -38,6 +44,7 @@ public class StateManager : FrameSystem
 	}
 	public void assignGroup(Type groupType, Type state, bool mainState = false)
 	{
+		mConflicts.Clear();
 		mStateGroupList.getOrAddNew(state).Add(groupType);
 		if (!mGroupStateList.TryGetValue(groupType, out StateGroup group))
 		{
@@ -51,70 +58,42 @@ public class StateManager : FrameSystem
 		}
 	}
 	public StateGroup getStateGroup(Type groupType) { return mGroupStateList.get(groupType); }
-	// 添加了newState以后是否还会保留existState
-	public bool allowKeepStateByGroup(Type newState, Type existState)
+	// 互斥关系只由组配置和两个状态类型决定。首次使用时归并各组的限制。
+	internal GroupConflicts getConflicts(Type type)
 	{
-		// 此处不考虑同类型状态,因为在这之前已经判断过了
-		if (newState == existState)
+		if (mConflicts.TryGetValue(type, out var conflicts))
 		{
-			return true;
+			return conflicts;
 		}
-		if (!mStateGroupList.TryGetValue(newState, out var newGroup) ||
-			!mStateGroupList.TryGetValue(existState, out var existGroup))
+		conflicts = new();
+		mConflicts.Add(type, conflicts);
+		if (!mStateGroupList.TryGetValue(type, out var groups))
 		{
-			return true;
+			return conflicts;
 		}
-		// 有一个状态不属于任何状态组时两个状态是可以共存的
-		if (newGroup == null || existGroup == null)
+		foreach (Type groupType in groups)
 		{
-			return true;
-		}
-		foreach (Type newItem in newGroup)
-		{
-			StateGroup group = mGroupStateList.get(newItem);
-			foreach (Type existItem in existGroup)
+			StateGroup group = mGroupStateList[groupType];
+			foreach (Type other in group.mStateList)
 			{
-				if (newItem == existItem && !group.allowKeepState(newState, existState))
+				if (other == type)
 				{
-					return false;
+					continue;
+				}
+				if (!group.allowKeepState(type, other))
+				{
+					conflicts.mRemove.Add(other);
+				}
+				if (!group.allowAddState(type, other))
+				{
+					conflicts.mBlock.Add(other);
 				}
 			}
 		}
-		return true;
+		return conflicts;
 	}
-	// 当存在existState时,是否允许添加newState
-	public bool allowAddStateByGroup(Type newState, Type existState)
-	{
-		// 此处不考虑同类型状态,因为在这之前已经判断过了
-		if (newState == existState)
-		{
-			return true;
-		}
-		// 任意一个状态没有所属组,则不在同一组
-		if (!mStateGroupList.TryGetValue(newState, out var newGroup) ||
-			!mStateGroupList.TryGetValue(existState, out var existGroup))
-		{
-			return true;
-		}
-		// 有一个状态不属于任何状态组时两个状态是可以共存的
-		if (newGroup == null || existGroup == null)
-		{
-			return true;
-		}
-		foreach (Type newItem in newGroup)
-		{
-			StateGroup group = mGroupStateList.get(newItem);
-			foreach (Type existItem in existGroup)
-			{
-				// 属于同一状态组,并且该状态组中的所有状态都不能共存,而且不允许添加跟当前状态互斥的状态,则不允许添加该状态
-				if (newItem == existItem && !group.allowAddState(newState, existState))
-				{
-					return false;
-				}
-			}
-		}
-		return true;
-	}
+	public bool allowKeepStateByGroup(Type newState, Type existState) { return !getConflicts(newState).mRemove.Contains(existState); }
+	public bool allowAddStateByGroup(Type newState, Type existState) { return !getConflicts(newState).mBlock.Contains(existState); }
 	public void registeGroupMutex(Type type, GROUP_MUTEX mutex)
 	{
 		mGroupMutexList.Add(mutex, type);
