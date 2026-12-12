@@ -320,12 +320,15 @@ public class Transformable : ComponentOwner, ITransformable
 		applyPosition(pos);
 	}
 	// 由调用方独占位置并已判断变化的节点，无需再回读 Transform。
-	public void setPositionDirect(Vector3 pos)
+	public void setPositionDirect(Vector3 pos) { trySetPositionDirect(pos); }
+	public bool trySetPositionDirect(Vector3 pos)
 	{
-		if (mTransform != null)
+		if (mTransform == null)
 		{
-			applyPosition(pos);
+			return false;
 		}
+		applyPosition(pos);
+		return true;
 	}
 	private void applyPosition(Vector3 pos)
 	{
