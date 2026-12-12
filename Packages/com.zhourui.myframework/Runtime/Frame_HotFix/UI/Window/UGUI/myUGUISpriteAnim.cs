@@ -40,8 +40,11 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 	}
 	public override void update(float elapsedTime)
 	{
-		base.update(elapsedTime);
-		if (getTextureFrameCount() == 0)
+		if (mComponentList != null || mWorldScaleModifyCallback?.Count > 0 || mNeedEnsureColliderSize || mWindowShader != null)
+		{
+			base.update(elapsedTime);
+		}
+		if ((mAtlasFrames ?? mSpriteList).Count == 0)
 		{
 			setSpriteName(null);
 		}
