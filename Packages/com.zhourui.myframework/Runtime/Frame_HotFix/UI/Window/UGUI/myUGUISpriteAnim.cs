@@ -9,6 +9,7 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 	protected List<BoolCallback> mPlayingCallbackList;		// 一个序列正在播放时的回调函数
 	protected List<Vector2> mTexturePosList;                // 每一帧的位置偏移列表
 	protected List<Sprite> mSpriteList = new();             // 窗口自行提供的序列帧
+	private Vector2[] mFrameSizes;
 	private List<Sprite> mAtlasFrames;                     // 图集持有的序列帧，只读共享
 	protected AnimControl mControl = new();                 // 序列帧控制器
 	protected string mTextureSetName;                       // 序列帧名字
@@ -32,6 +33,7 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 	public override void destroy()
 	{
 		base.destroy();
+		mFrameSizes = null;
 		mAtlasFrames = null;
 		mSpriteList.Clear();
 		mTextureSetName = null;
@@ -80,6 +82,7 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 		{
 			return;
 		}
+		mFrameSizes = null;
 		mAtlasFrames = null;
 		mSpriteList.Clear();
 		mTextureSetName = textureSetName;
@@ -92,6 +95,16 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 			}
 		}
 		mControl.setFrameCount((mAtlasFrames ?? mSpriteList).Count, applyFrame);
+	}
+	public Vector2 getFrameSize()
+	{
+		int frame = mControl.getCurFrameIndex();
+		if (mAtlasFrames == null || (uint)frame >= (uint)mAtlasFrames.Count)
+		{
+			return getSpriteSize();
+		}
+		mFrameSizes ??= mAtlasPtr.getAtlas().getAnimationSizes(mAtlasFrames);
+		return mFrameSizes[frame];
 	}
 	public string getTextureSet()					{ return mTextureSetName; }
 	public int getTextureFrameCount()				{ return (mAtlasFrames ?? mSpriteList).Count; }
