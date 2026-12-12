@@ -11,6 +11,7 @@ public class COMCharacterStateMachine : GameComponent
 	protected SafeDictionary<Type, SafeList<CharacterState>> mStateTypeList = new();	// 以状态类型为索引的状态列表
 	protected Dictionary<long, CharacterState> mStateMap = new();                       // 以状态唯一ID为索引的列表,只用来根据ID查找状态
 	private readonly List<CharacterState> mStateTickList = new();	// 只存储需要更新的状态
+	private bool mTicking;
 	private readonly List<CharacterState> mTickSnapshot = new();	// 多个状态同时更新时保留本轮快照
 	protected Dictionary<Type, int> mGroupStateCountList = new();						// 存储每个状态组中拥有的状态数量,key是组类型,value是当前该组中拥有的状态数量
 	protected Action mStateChangedCallback;												// 当状态改变时的回调,新增或者删除
@@ -27,6 +28,7 @@ public class COMCharacterStateMachine : GameComponent
 		mStateMap.Clear();
 		mStateTickList.Clear();
 		mTickSnapshot.Clear();
+		mTicking = false;
 		mGroupStateCountList.Clear();
 		mStateChangedCallback = null;
 		mCharacter = null;
@@ -76,13 +78,21 @@ public class COMCharacterStateMachine : GameComponent
 			updateState(mStateTickList[0], elapsedTime, fixedTick);
 			return;
 		}
-		if (mTickSnapshot.Count > 0)
+		if (mTicking)
 		{
 			return;
 		}
-		mTickSnapshot.AddRange(mStateTickList);
+		mTicking = true;
 		try
 		{
+			if (mStateTickList.Count == 2)
+			{
+				CharacterState second = mStateTickList[1];
+				updateState(mStateTickList[0], elapsedTime, fixedTick);
+				updateState(second, elapsedTime, fixedTick);
+				return;
+			}
+			mTickSnapshot.AddRange(mStateTickList);
 			for (int i = 0; i < mTickSnapshot.Count; ++i)
 			{
 				updateState(mTickSnapshot[i], elapsedTime, fixedTick);
@@ -90,6 +100,7 @@ public class COMCharacterStateMachine : GameComponent
 		}
 		finally
 		{
+			mTicking = false;
 			mTickSnapshot.Clear();
 		}
 	}
