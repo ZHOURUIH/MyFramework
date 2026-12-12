@@ -67,7 +67,6 @@ public class MovableObject : Transformable, IMouseEventCollect
 			selfCreateObject();
 		}
 		initComponents();
-		ensureMouseCastTransformCallback();
 	}
 	// 让MovableObject自己创建一个GameObject作为自己的节点,同时销毁对象时会将此GameObject也销毁
 	public void selfCreateObject(string name = null, GameObject parent = null)
