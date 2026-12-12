@@ -271,8 +271,14 @@ public class COMCharacterStateMachine : GameComponent
 	public T getFirstState<T>() where T : CharacterState { return getFirstState(typeof(T)) as T; }
 	public CharacterState getFirstState(Type type)
 	{
-		foreach (CharacterState item in (mStateTypeList.get(type)?.getMainList()).safe())
+		if (!mStateTypeList.tryGetValue(type, out var states))
 		{
+			return null;
+		}
+		var list = states.getMainList();
+		for (int i = 0; i < list.Count; ++i)
+		{
+			CharacterState item = list[i];
 			if (item.isActive())
 			{
 				return item;
