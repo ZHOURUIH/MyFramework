@@ -1,5 +1,4 @@
 ﻿using UnityEngine;
-using static MathUtility;
 
 // 物体的平移组件,用于实现物体的平移功能
 public class COMTransformableMove : ComponentKeyFrame, IComponentModifyPosition
@@ -17,6 +16,6 @@ public class COMTransformableMove : ComponentKeyFrame, IComponentModifyPosition
 	//------------------------------------------------------------------------------------------------------------------------------
 	protected override void applyTrembling(float value)
 	{
-		(mComponentOwner as ITransformable).setPosition(lerpSimple(mStart, mTarget, value));
+		(mComponentOwner as ITransformable).setPosition(TweenUtility.Evaluate(mStart, mTarget, value));
 	}
 }
