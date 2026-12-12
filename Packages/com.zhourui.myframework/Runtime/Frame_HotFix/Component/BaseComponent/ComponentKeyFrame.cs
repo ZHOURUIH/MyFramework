@@ -251,6 +251,9 @@ public class ComponentKeyFrame : GameComponent, IComponentBreakable
 		float progress = mCurrentTime * mInverseOnceLength;
 		mCurValue = mKeyFrame.GetType() == typeof(CurveZeroOne) ? progress : mKeyFrame.evaluate(progress);
 		applyTrembling(mCurValue);
-		afterApplyTrembling(done);
+		if (done || mDoingCallback != null)
+		{
+			afterApplyTrembling(done);
+		}
 	}
 }
