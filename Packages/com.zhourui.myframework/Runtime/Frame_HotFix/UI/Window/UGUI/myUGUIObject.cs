@@ -366,7 +366,6 @@ public class myUGUIObject : Transformable, IMouseEventCollect
 		// 同样的,由于一般myUGUIObject不会使用对象池来管理,所以销毁时需要手动去标记为已销毁的状态
 		mHasDestroy = true;
 	}
-	public override bool setActive(bool active) { return base.setActive(active); }
 	public static void destroyWindow(myUGUIObject window, bool destroyReally)
 	{
 		if (window == null)
