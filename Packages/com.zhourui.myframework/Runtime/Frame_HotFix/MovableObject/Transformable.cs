@@ -317,7 +317,8 @@ public class Transformable : ComponentOwner, ITransformable
 		{
 			return;
 		}
-		applyPosition(pos);
+		mTransform.localPosition = pos;
+		notifyLocalPositionChanged(pos);
 	}
 	// 由调用方独占位置并已判断变化的节点，无需再回读 Transform。
 	public void setPositionDirect(Vector3 pos) { trySetPositionDirect(pos); }
@@ -327,13 +328,9 @@ public class Transformable : ComponentOwner, ITransformable
 		{
 			return false;
 		}
-		applyPosition(pos);
-		return true;
-	}
-	private void applyPosition(Vector3 pos)
-	{
 		mTransform.localPosition = pos;
 		notifyLocalPositionChanged(pos);
+		return true;
 	}
 	protected virtual void notifyLocalPositionChanged(Vector3 pos)
 	{
