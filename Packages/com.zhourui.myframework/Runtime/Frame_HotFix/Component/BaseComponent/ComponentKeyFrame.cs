@@ -86,11 +86,11 @@ public class ComponentKeyFrame : GameComponent, IComponentBreakable
 	}
 	public virtual void play(int keyframe, bool loop, float onceLength, float offset)
 	{
-		if (!isActive())
+		if (!mActive)
 		{
 			return;
 		}
-		setKeyframeID(keyframe);
+		mKeyframeID = keyframe;
 		mKeyFrame = mKeyFrameManager.getKeyFrame(mKeyframeID);
 		mLinearCurve = mKeyFrame?.GetType() == typeof(CurveZeroOne);
 		if (onceLength < 0.0f)
