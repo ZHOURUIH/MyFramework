@@ -29,6 +29,7 @@ public class SafeList<T> : ClassObject
 		}
 		public T Current => mCurrent;
 		internal List<T> getSnapshot() { return mList; }
+		internal bool hasChanges() { return mOwner.mModifyList.Count > 0; }
 		// mUpdateList在一次SafeList foreach期间不会被修改,因此无需List<T>.Enumerator的version检查。
 		// 固定遍历开始时的Count,继续保持当前foreach只看到旧快照的语义。
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
