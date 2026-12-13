@@ -201,7 +201,16 @@ public class COMCharacterStateMachine : GameComponent
 
 		// 空状态机可能保留已移除状态的类型索引，无需再查互斥关系。
 		CharacterState existState = null;
-		if (mStateMap.Count > 0)
+		// canEnter 可能改变状态机，重新读取当前唯一状态。不同类型只需处理组互斥。
+		Type currentType = mStateMap.Count == 1 ? mLastState?.GetType() : null;
+		if (currentType != null && currentType != type)
+		{
+			if (mLastState.isActive() && !mStateManager.allowKeepStateByGroup(type, currentType))
+			{
+				removeState(mLastState, true);
+			}
+		}
+		else if (mStateMap.Count > 0)
 		{
 			// 移除自身不可共存的状态
 			existState = getFirstState(type);
