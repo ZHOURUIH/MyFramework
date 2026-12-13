@@ -179,6 +179,7 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 			mPlayingCallbackList.Add(callback);
 		}
 	}
+	public void removePlayingCallback(BoolCallback callback) { mPlayingCallbackList?.Remove(callback); }
 	public void clearCallback()
 	{
 		mPlayEndCallbackList?.Clear();
