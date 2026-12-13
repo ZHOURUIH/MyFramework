@@ -8,8 +8,24 @@ using static FrameBaseHotFix;
 public abstract class AtlasBase
 {
 	protected Dictionary<string, Sprite> mSpriteList = new();		// 图集中包含的所有图片列表
-	private Dictionary<List<Sprite>, Vector2[]> mAnimationSizes; // 与图集的序列帧一起释放
-	protected Dictionary<string, List<Sprite>> mAnimationSpriteList; // 按动画名缓存序列帧,由图集持有
+	// 帧和尺寸共用同一个缓存项，切换动作时只查询一次图集。
+	protected internal sealed class AnimationFrames : List<Sprite>
+	{
+		private Vector2[] mSizes;
+		public Vector2 getSize(int index)
+		{
+			if (mSizes == null)
+			{
+				mSizes = new Vector2[Count];
+				for (int i = 0; i < Count; ++i)
+				{
+					mSizes[i] = this[i].rect.size;
+				}
+			}
+			return mSizes[index];
+		}
+	}
+	protected Dictionary<string, AnimationFrames> mAnimationSpriteList;
 	protected HashSet<Sprite> mSpriteSet = new();					// 用于查找是否有指定图片
 	protected HashSet<long> mReferenceTokenList = new();			// 引用凭证,用于判断是否在其他地方被引用
 	protected ResourceRef<UObject> mMainAsset;						// 图集中精灵的主资源,不一定与mTexture一致,用于卸载资源
@@ -32,10 +48,10 @@ public abstract class AtlasBase
 		mSpriteList.Add(name, sprite);
 		mSpriteSet.add(sprite);
 		mAnimationSpriteList?.Clear();
-		mAnimationSizes?.Clear();
 	}
 	// 同一图集的动画序列只解析一次，播放时只读共享。
-	public List<Sprite> getAnimationSpriteList(string textureSetName)
+	public List<Sprite> getAnimationSpriteList(string textureSetName) { return getAnimationFrames(textureSetName); }
+	internal AnimationFrames getAnimationFrames(string textureSetName)
 	{
 		mAnimationSpriteList ??= new();
 		if (!mAnimationSpriteList.TryGetValue(textureSetName, out var spriteList))
@@ -48,20 +64,6 @@ public abstract class AtlasBase
 		}
 		return spriteList;
 	}
-	internal Vector2[] getAnimationSizes(List<Sprite> frames)
-	{
-		mAnimationSizes ??= new();
-		if (!mAnimationSizes.TryGetValue(frames, out var sizes))
-		{
-			sizes = new Vector2[frames.Count];
-			for (int i = 0; i < frames.Count; ++i)
-			{
-				sizes[i] = frames[i].rect.size;
-			}
-			mAnimationSizes.Add(frames, sizes);
-		}
-		return sizes;
-	}
 	public Vector2 getFirstSpriteSize()
 	{
 		Sprite sprite = mSpriteList.firstValue();
@@ -71,7 +73,6 @@ public abstract class AtlasBase
 	{
 		mSpriteList.Clear();
 		mAnimationSpriteList?.Clear();
-		mAnimationSizes?.Clear();
 		mFilePath = null;
 		mResourceManager.unload(ref mMainAsset);
 	}

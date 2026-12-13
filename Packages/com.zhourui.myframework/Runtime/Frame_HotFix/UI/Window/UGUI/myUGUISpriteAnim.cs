@@ -9,8 +9,7 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 	protected List<BoolCallback> mPlayingCallbackList;		// 一个序列正在播放时的回调函数
 	protected List<Vector2> mTexturePosList;                // 每一帧的位置偏移列表
 	protected List<Sprite> mSpriteList = new();             // 窗口自行提供的序列帧
-	private Vector2[] mFrameSizes;
-	private List<Sprite> mAtlasFrames;                     // 图集持有的序列帧，只读共享
+	private AtlasBase.AnimationFrames mAtlasFrames;                     // 图集持有的序列帧，只读共享
 	protected AnimControl mControl = new();                 // 序列帧控制器
 	protected string mTextureSetName;                       // 序列帧名字
 	protected EFFECT_ALIGN mEffectAlign;                    // 图片的位置对齐方式
@@ -33,7 +32,6 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 	public override void destroy()
 	{
 		base.destroy();
-		mFrameSizes = null;
 		mAtlasFrames = null;
 		mSpriteList.Clear();
 		mTextureSetName = null;
@@ -92,13 +90,12 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 		{
 			return;
 		}
-		mFrameSizes = null;
 		mAtlasFrames = null;
 		mSpriteList.Clear();
 		mTextureSetName = textureSetName;
 		if (mAtlasPtr != null && mAtlasPtr.isValid() && !mTextureSetName.isEmpty())
 		{
-			mAtlasFrames = mAtlasPtr.getAtlas().getAnimationSpriteList(mTextureSetName);
+			mAtlasFrames = mAtlasPtr.getAtlas().getAnimationFrames(mTextureSetName);
 			if (mAtlasFrames == null || mAtlasFrames.Count == 0)
 			{
 				logError("invalid sprite anim! atlas : " + mAtlasPtr.getFilePath() + ", anim set : " + textureSetName);
@@ -113,8 +110,7 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 		{
 			return getSpriteSize();
 		}
-		mFrameSizes ??= mAtlasPtr.getAtlas().getAnimationSizes(mAtlasFrames);
-		return mFrameSizes[frame];
+		return mAtlasFrames.getSize(frame);
 	}
 	public string getTextureSet()					{ return mTextureSetName; }
 	public int getTextureFrameCount()				{ return (mAtlasFrames ?? mSpriteList).Count; }
