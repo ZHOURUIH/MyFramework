@@ -97,8 +97,11 @@ public class GameLayout
 		if (updateList.count() > 0)
 		{
 			using var a = new ProfilerScope("UpdateLayout");
-			foreach (myUGUIObject uiObj in updateList)
+			using var windows = updateList.GetEnumerator();
+			var snapshot = windows.getSnapshot();
+			for (int i = 0; i < snapshot.Count; ++i)
 			{
+				myUGUIObject uiObj = snapshot[i];
 				if (uiObj.canUpdate())
 				{
 					uiObj.update(uiObj.isIgnoreTimeScale() ? unscaledTime : elapsedTime);
