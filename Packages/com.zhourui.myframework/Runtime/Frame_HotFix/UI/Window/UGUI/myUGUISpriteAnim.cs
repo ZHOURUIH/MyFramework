@@ -9,6 +9,8 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 	protected List<BoolCallback> mPlayingCallbackList;		// 一个序列正在播放时的回调函数
 	protected List<Vector2> mTexturePosList;                // 每一帧的位置偏移列表
 	protected List<Sprite> mSpriteList = new();             // 窗口自行提供的序列帧
+	private Vector2 mParentOffsetScale; // 父节点偏移相对于当前帧宽高的比例
+	private Vector2 mLastOffsetSize; // 上次应用偏移时的帧尺寸
 	private AtlasBase.AnimationFrames mAtlasFrames;                     // 图集持有的序列帧，只读共享
 	protected AnimControl mControl = new();                 // 序列帧控制器
 	protected string mTextureSetName;                       // 序列帧名字
@@ -32,6 +34,8 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 	public override void destroy()
 	{
 		base.destroy();
+		mParentOffsetScale = default;
+		mLastOffsetSize = default;
 		mAtlasFrames = null;
 		mSpriteList.Clear();
 		mTextureSetName = null;
@@ -59,6 +63,11 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 		base.setAtlas(atlas, clearSprite, force);
 		// 图集改变后清空当前序列帧列表
 		setTextureSet(null);
+	}
+	public void setParentOffsetScale(Vector2 scale)
+	{
+		mParentOffsetScale = scale;
+		mLastOffsetSize = new(-1.0f, -1.0f);
 	}
 	public void setTexturePosList(List<Vector2> posList)
 	{
@@ -209,6 +218,15 @@ public class myUGUISpriteAnim : myUGUISprite, IUIAnimation
 			if (parent != null)
 			{
 				setPositionY((getSize().y - parent.getSize().y) * 0.5f);
+			}
+		}
+		if ((mParentOffsetScale.x != 0.0f || mParentOffsetScale.y != 0.0f) && mParent != null)
+		{
+			Vector2 size = mAtlasFrames != null ? mAtlasFrames.getSize(frame) : getSpriteSize();
+			if (size != mLastOffsetSize)
+			{
+				mLastOffsetSize = size;
+				mParent.setPositionDirect(new(size.x * mParentOffsetScale.x, size.y * mParentOffsetScale.y));
 			}
 		}
 		if (mPlayingCallbackList == null || mPlayingCallbackList.Count == 0)
