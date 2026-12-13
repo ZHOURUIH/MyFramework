@@ -878,6 +878,17 @@ public class myUGUIObject : Transformable, IMouseEventCollect
 		mGlobalTouchSystem?.unregisteCollider(this);
 	}
 	//------------------------------------------------------------------------------------------------------------------------------
+	protected override void notifyLocalPositionChanged(Vector3 pos)
+	{
+		if (mMouseCastWindowCountInTree > 0)
+		{
+			mGlobalTouchSystem?.notifyWindowChanged();
+		}
+		if (mPositionModifyCallback != null)
+		{
+			base.notifyLocalPositionChanged(pos);
+		}
+	}
 	protected override void notifyActiveChanged()
 	{
 		notifyMouseCastTransformChanged();
@@ -901,7 +912,6 @@ public class myUGUIObject : Transformable, IMouseEventCollect
 			if (delta > 0 && !cur.mMouseCastTransformCallbackRegisted)
 			{
 				cur.mMouseCastTransformCallbackRegisted = true;
-				cur.addPositionModifyCallback(cur.notifyMouseCastTransformChanged);
 				cur.addRotationModifyCallback(cur.notifyMouseCastTransformChanged);
 				cur.addScaleModifyCallback(cur.notifyMouseCastTransformChanged);
 			}
