@@ -394,6 +394,19 @@ public class COMCharacterStateMachine : GameComponent
 		{
 			return state.canEnter();
 		}
+		// 同类型由自身互斥规则处理，状态组只记录不同类型之间的限制。
+		if (mStateMap.Count == 1 && mLastState != null)
+		{
+			CharacterState current = mLastState;
+			if (!current.isActive())
+			{
+				return state.canEnter();
+			}
+			Type type = current.GetType();
+			bool allowed = type == stateType ? mutexWithExistState(state, current, out _) :
+				mStateManager.allowAddStateByGroup(stateType, type);
+			return allowed && state.canEnter();
+		}
 		if (getFirstState(stateType) is CharacterState existing && !mutexWithExistState(state, existing, out _))
 		{
 			return false;
@@ -401,10 +414,6 @@ public class COMCharacterStateMachine : GameComponent
 		var blocked = mStateManager.getConflicts(stateType).mBlock;
 		if (blocked.Count > 0)
 		{
-			if (mStateMap.Count == 1 && mLastState != null)
-			{
-				return (!mLastState.isActive() || !blocked.Contains(mLastState.GetType())) && state.canEnter();
-			}
 			foreach (var item in mStateMap)
 			{
 				if (item.Value.isActive() && blocked.Contains(item.Value.GetType()))
