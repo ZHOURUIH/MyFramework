@@ -102,7 +102,8 @@ public class GameLayout
 			for (int i = 0; i < snapshot.Count; ++i)
 			{
 				myUGUIObject uiObj = snapshot[i];
-				if (uiObj.canUpdate())
+				// 快照中的窗口可能已被前一个回调停用或移走，按需更新的布局已同步实时集合。
+				if (mDefaultUpdateWindow ? uiObj.canUpdate() : mActiveUpdateSet.Contains(uiObj))
 				{
 					uiObj.update(uiObj.isIgnoreTimeScale() ? unscaledTime : elapsedTime);
 				}
