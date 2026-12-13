@@ -30,11 +30,13 @@ public class CharacterState : ClassObject
 	protected bool mIgnoreTimeScale;			// 更新时是否忽略时间缩放
 	protected bool mActive = true;              // 状态是否激活
 	private static readonly Dictionary<System.Type, bool> mTickTypes = new();
+	private readonly bool mHasCustomTick; // 对象池复用时实例的类型不会改变
 	protected bool mJustEnter;                  // 是否是这一帧进入的状态,用于避免进入后的同一帧进行第一次的update而导致的时间计算错误
 	protected BUFF_STATE_TYPE mBuffStateType;	// buff类型
 	protected STATE_MUTEX mMutexType;			// 该状态是否允许叠加
 	public CharacterState()
 	{
+		mHasCustomTick = hasCustomTick();
 		mMutexType = STATE_MUTEX.COEXIST;
 		mBuffStateType = BUFF_STATE_TYPE.NONE;
 	}
@@ -90,7 +92,7 @@ public class CharacterState : ClassObject
 		}
 		mJustEnter = false;
 		// 仅有进入和离开回调的永久状态，消耗首次标志后休眠，设置倒计时会重新订阅。
-		if (mRemainingTime < 0.0f && !hasCustomTick())
+		if (mRemainingTime < 0.0f && !mHasCustomTick)
 		{
 			list.Remove(this);
 			mSleepingList = list;
@@ -144,6 +146,7 @@ public class CharacterState : ClassObject
 		// 此处不能重置互斥类型,此字段一般在子类的构造中进行指定,一旦指定就不会改变,也就不会被重置
 		// 如果重置,则在复用后互斥类型就会错误
 		// mMutexType = STATE_MUTEX.COEXIST;
+		// mHasCustomTick = hasCustomTick(); 只读的类型属性随实例保留
 	}
 	// 添加即将移除此状态的回调监听
 	public void addWillRemoveCallback(IEventListener listener, CharacterStateCallback callback) 
