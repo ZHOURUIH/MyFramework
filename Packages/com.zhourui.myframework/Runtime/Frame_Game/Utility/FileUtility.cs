@@ -771,30 +771,52 @@ public class FileUtility
 	// 筛选出新增和内容被修改的文件
 	public static void checkNeedDownloadFile(List<string> modifyList, Dictionary<string, GameFileInfo> streamingInfoList, Dictionary<string, GameFileInfo> persistentInfoList, Dictionary<string, GameFileInfo> remoteInfoList, List<string> ignorePathList)
 	{
+		foreach (int count in compareDownloadFiles(modifyList, streamingInfoList, persistentInfoList, remoteInfoList, ignorePathList)) { }
+	}
+	public static IEnumerable<int> compareDownloadFiles(List<string> modifyList, Dictionary<string, GameFileInfo> streamingInfoList, Dictionary<string, GameFileInfo> persistentInfoList, Dictionary<string, GameFileInfo> remoteInfoList, List<string> ignorePathList)
+	{
 		// 新增文件和已修改文件都认为是已修改文件
 		// 如果不在本地文件列表中,则是新增的文件,在本地文件中,但是大小或MD5不同,则是已修改的文件
+		// 动态下载清单同时支持完整文件名和目录前缀。
+		HashSet<string> ignorePaths = new();
+		HashSet<int> prefixLengths = new();
+		if (ignorePathList != null)
+		{
+			foreach (string path in ignorePathList)
+			{
+				string prefix = path.ToLowerInvariant();
+				ignorePaths.Add(prefix);
+				prefixLengths.Add(prefix.Length);
+			}
+		}
 		// 遍历远端文件列表
+		int count = 0;
 		foreach (var item in remoteInfoList)
 		{
-			GameFileInfo remoteInfo = item.Value;
-			// 动态下载目录中的文件不需要下载
-			bool isIgnoreFile = false;
-			if (ignorePathList != null)
+			if (count > 0 && count % 128 == 0)
 			{
-				foreach (string ignorePath in ignorePathList)
-				{
-					if (remoteInfo.mFileName.StartsWith(ignorePath.ToLower()))
-					{
-						isIgnoreFile = true;
-						break;
-					}
-				}
+				yield return count;
 			}
-			if (isIgnoreFile)
+			++count;
+			GameFileInfo remoteInfo = item.Value;
+			string fileName = remoteInfo.mFileName;
+			if (ignorePaths.Contains(fileName))
 			{
 				continue;
 			}
-
+			bool ignore = false;
+			foreach (int length in prefixLengths)
+			{
+				if (length < fileName.Length && ignorePaths.Contains(fileName.Substring(0, length)))
+				{
+					ignore = true;
+					break;
+				}
+			}
+			if (ignore)
+			{
+				continue;
+			}
 			GameFileInfo streamInfo = streamingInfoList.get(remoteInfo.mFileName);
 			GameFileInfo persistentInfo = persistentInfoList.get(remoteInfo.mFileName);
 			// streaming或者persistent中的大小和md5都与远端一致,则不需要下载

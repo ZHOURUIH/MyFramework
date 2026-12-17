@@ -30,11 +30,11 @@ public class ResourceUtility
 			yield break;
 		}
 		logBase("开始下载: " + url);
-		float timer = 0.0f;
 		ulong lastDownloaded = 0;
 		using var www = unityWebRequest(url);
 		www.timeout = 0;
 		www.SendWebRequest();
+		double lastDownloadTime = Time.realtimeSinceStartupAsDouble;
 		DateTime lastProgressTime = DateTime.Now;
 		while (!www.isDone)
 		{
@@ -44,13 +44,12 @@ public class ResourceUtility
 			{
 				downloadDelta = (int)(www.downloadedBytes - lastDownloaded);
 				lastDownloaded = www.downloadedBytes;
-				timer = 0.0f;
+				lastDownloadTime = Time.realtimeSinceStartupAsDouble;
 			}
 			else
 			{
-				timer += Time.unscaledDeltaTime;
 				// 默认30秒超时
-				if (timer >= 30)
+				if (Time.realtimeSinceStartupAsDouble - lastDownloadTime >= 30)
 				{
 					logBase("下载超时:" + url);
 					www.Abort();

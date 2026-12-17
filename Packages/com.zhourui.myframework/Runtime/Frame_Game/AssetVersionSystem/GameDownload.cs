@@ -168,8 +168,41 @@ public class GameDownload
 		logBase("删除文件耗时:" + (int)(DateTime.Now - start).TotalMilliseconds + "毫秒");
 
 		// 要下载的文件,其中不包含版本文件,下载新文件,每次只下载一个文件
+		GameEntryBase.startCoroutine(compareFiles(generation));
+	}
+	protected IEnumerator<object> compareFiles(int generation)
+	{
+		var remoteFiles = mAssetVersionSystem.getRemoteAssetsFile();
+		int total = remoteFiles.Count;
+		mProgressCallback?.Invoke(0.0f, PROGRESS_TYPE.CHECKING_UPDATE, $"0/{total}", 0, 0);
+		yield return null;
+		if (generation != mDownloadGeneration)
+		{
+			yield break;
+		}
 		DateTime start1 = DateTime.Now;
-		checkNeedDownloadFile(mNeedDownloadFileList, streamingFiles, persistentFiles, remoteFiles, mDynamicDownloadList);
+		double frameStart = UnityEngine.Time.realtimeSinceStartupAsDouble;
+		foreach (int count in compareDownloadFiles(mNeedDownloadFileList, mAssetVersionSystem.getStreamingAssetsFile(),
+			mAssetVersionSystem.getPersistentAssetsFile(), remoteFiles, mDynamicDownloadList))
+		{
+			if (UnityEngine.Time.realtimeSinceStartupAsDouble - frameStart < 0.004)
+			{
+				continue;
+			}
+			mProgressCallback?.Invoke(count / (float)total, PROGRESS_TYPE.CHECKING_UPDATE, $"{count}/{total}", 0, 0);
+			yield return null;
+			if (generation != mDownloadGeneration)
+			{
+				yield break;
+			}
+			frameStart = UnityEngine.Time.realtimeSinceStartupAsDouble;
+		}
+		mProgressCallback?.Invoke(1.0f, PROGRESS_TYPE.CHECKING_UPDATE, $"{total}/{total}", 0, 0);
+		yield return null;
+		if (generation != mDownloadGeneration)
+		{
+			yield break;
+		}
 		logBase("对比需要下载的文件列表耗时:" + (int)(DateTime.Now - start1).TotalMilliseconds + "毫秒");
 		mNeedDownloadFileList.Remove(VERSION);
 		logBase("需要下载" + mNeedDownloadFileList.Count + "个文件");
@@ -180,6 +213,7 @@ public class GameDownload
 		}
 		else
 		{
+			mProgressCallback?.Invoke(0.0f, PROGRESS_TYPE.DOWNLOAD_RESOURCE, string.Empty, 0, 0);
 			mDownloadingTimer = DateTime.Now;
 			downloadFile(mDownloadedCount, generation);
 		}
