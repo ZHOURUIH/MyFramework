@@ -126,6 +126,7 @@ public class ObsSystem : IObjectStorageSystem
 		});
 	}
 #if UNITY_EDITOR
+	public const int COPY_CONCURRENCY = 8;
 	// 在 OBS 桶内复制资源，成功后可跳过本地上传。
 	public bool copyFile(string sourcePath, string destinationPath, string md5)
 	{
@@ -138,6 +139,10 @@ public class ObsSystem : IObjectStorageSystem
 		string signature = generateHeaderSignature(mSecureKey, "PUT", null, null, date, mBucketName, destinationPath, headers);
 
 		var request = (HttpWebRequest)WebRequest.Create(mURL + destination);
+		if (request.ServicePoint.ConnectionLimit < COPY_CONCURRENCY)
+		{
+			request.ServicePoint.ConnectionLimit = COPY_CONCURRENCY;
+		}
 		request.Method = "PUT";
 		request.ContentLength = 0;
 		request.Date = date;

@@ -13,6 +13,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Threading;
+using System.Threading.Tasks;
 using static FileUtility;
 using static StringUtility;
 using static PlatformUtility;
@@ -879,24 +880,51 @@ public abstract class PlatformBase
 		{
 			return;
 		}
-		int copiedCount = 0;
-		int totalCount = modifyList.Count;
-		for (int i = totalCount - 1; i >= 0; --i)
+		List<string> candidates = new();
+		foreach (string file in modifyList)
 		{
-			string file = modifyList[i];
 			GameFileInfo localFile = localFiles[file];
 			if (sourceFiles.TryGetValue(file, out GameFileInfo sourceFile) &&
 				sourceFile.mFileSize == localFile.mFileSize && sourceFile.mMD5 == localFile.mMD5)
 			{
-				progressBar(displayTitle, "正在云端复制:" + file, totalCount - i - 1, totalCount);
-				if (obs.copyFile(sourcePath + file, remotePath + file, localFile.mMD5))
-				{
-					modifyList.RemoveAt(i);
-					++copiedCount;
-				}
+				candidates.Add(file);
 			}
 		}
-		log("云端复制了" + copiedCount + "个文件");
+		if (candidates.Count == 0)
+		{
+			return;
+		}
+		// 工作线程只发起复制请求，进度和上传列表统一在主线程更新。
+		bool[] copied = new bool[candidates.Count];
+		int completed = 0;
+		var timer = System.Diagnostics.Stopwatch.StartNew();
+		ParallelOptions options = new() { MaxDegreeOfParallelism = ObsSystem.COPY_CONCURRENCY };
+		Task task = Task.Run(() => Parallel.For(0, candidates.Count, options, i =>
+		{
+			string file = candidates[i];
+			copied[i] = obs.copyFile(sourcePath + file, remotePath + file, localFiles[file].mMD5);
+			Interlocked.Increment(ref completed);
+		}));
+		while (!task.Wait(200))
+		{
+			showTransferProgress(displayTitle, "云端复制", Volatile.Read(ref completed), candidates.Count, timer.Elapsed.TotalSeconds);
+		}
+		HashSet<string> success = new();
+		for (int i = 0; i < candidates.Count; ++i)
+		{
+			if (copied[i])
+			{
+				success.Add(candidates[i]);
+			}
+		}
+		modifyList.RemoveAll(success.Contains);
+		log($"云端复制了{success.Count}个文件，耗时{timer.Elapsed.TotalSeconds:F1}秒，{candidates.Count - success.Count}个失败转上传");
+	}
+	private static void showTransferProgress(string title, string stage, int count, int total, double seconds)
+	{
+		double speed = count / Math.Max(seconds, 0.001);
+		string remaining = count == 0 ? "估算中" : $"{Math.Ceiling((total - count) / speed)}秒";
+		progressBar(title, $"{stage} {count}/{total}，{speed:F1}个/秒，预计剩余{remaining}", (float)count / total);
 	}
 	protected bool doDelete(List<string> deleteList, string remotePath, string displayTitle)
 	{
@@ -926,15 +954,14 @@ public abstract class PlatformBase
 		log("需要上传" + uploadList.Count + "个文件");
 		int failedCount = 0;
 		int index = 0;
+		var timer = System.Diagnostics.Stopwatch.StartNew();
 		foreach (var item in uploadList)
 		{
 			if (!uploadSingleFile(item.Key, item.Value, false))
 			{
 				++failedCount;
 			}
-			progressBar(displayTitle, "进度:", index++, uploadList.Count);
-			// 不知道为什么有时候会不显示进度条,就加个暂停50毫秒试试
-			Thread.Sleep(50);
+			showTransferProgress(displayTitle, "本地上传", ++index, uploadList.Count, timer.Elapsed.TotalSeconds);
 			log("完成上传文件:" + item.Key);
 		}
 		log("上传完毕");
