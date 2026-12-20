@@ -442,8 +442,9 @@ public class AssetBundleLoader
 			yield return loadFileWithURL(mDownloadURL + bundleFileName, (_, _, bytes, _) =>
 			{
 				GameFileInfo expected = mAssetVersionSystem.getRemoteFileInfo(bundleFileName);
+				string md5 = bytes != null ? generateFileMD5(bytes) : null;
 				if (bytes != null && expected != null && (bytes.Length != expected.mFileSize ||
-					!string.Equals(generateFileMD5(bytes), expected.mMD5, StringComparison.OrdinalIgnoreCase)))
+					!string.Equals(md5, expected.mMD5, StringComparison.OrdinalIgnoreCase)))
 				{
 					logError("下载资源校验失败:" + bundleFileName);
 					downloadError = "资源包大小或 MD5 校验失败";
@@ -457,7 +458,7 @@ public class AssetBundleLoader
 					{
 						mFileName = bundleFileName,
 						mFileSize = bytes.Length,
-						mMD5 = generateFileMD5(bytes)
+						mMD5 = md5
 					};
 					mAssetVersionSystem.addPersistentFile(fileInfo);
 					// 更新本地的文件列表
@@ -515,7 +516,9 @@ public class AssetBundleLoader
 				bundleInfo.notifyAssetBundleAsyncLoaded(null, fullPath == null ? "未能下载资源包" : "读取本地资源包失败");
 				yield break;
 			}
-			createRequest = AssetBundle.LoadFromMemoryAsync(assetBundleBytes);
+			// Android 动态包已校验并写入缓存，直接从文件加载，避免再次复制整包。
+			createRequest = fullPath == null && isAndroid() ?
+				AssetBundle.LoadFromFileAsync(F_PERSISTENT_ASSETS_PATH + bundleFileName) : AssetBundle.LoadFromMemoryAsync(assetBundleBytes);
 		}
 		yield return createRequest;
 		AssetBundle assetBundle = createRequest.assetBundle;

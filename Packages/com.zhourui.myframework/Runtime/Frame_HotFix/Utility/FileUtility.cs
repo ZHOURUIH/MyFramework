@@ -246,7 +246,9 @@ public class FileUtility
 		}
 		// 检测路径是否存在,如果不存在就创建一个
 		createDir(getFilePath(fileName));
-		if (isEditor() || isIOS() || isWindows())
+		// Android 资源缓存可直接写入，避免大块字节数组跨 JNI 传递。
+		if (isEditor() || isIOS() || isWindows() ||
+			(isAndroid() && fileName.StartsWith(F_PERSISTENT_ASSETS_PATH, StringComparison.Ordinal)))
 		{
 			using FileStream file = new(fileName, FileMode.Create, FileAccess.Write);
 			if (!buffer.isEmpty() && size > 0)
