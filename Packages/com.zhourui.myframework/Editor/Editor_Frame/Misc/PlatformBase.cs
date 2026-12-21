@@ -271,7 +271,7 @@ public abstract class PlatformBase
 		}
 		HashSet<string> selectedDirectories = new(directories.ConvertAll(directory => directory.TrimEnd('/')), StringComparer.OrdinalIgnoreCase);
 		HashSet<string> selectedBundles = new(StringComparer.OrdinalIgnoreCase);
-		Dictionary<string, int> startupIndex = new(StringComparer.OrdinalIgnoreCase);
+		HashSet<string> startupBundles = new(StringComparer.OrdinalIgnoreCase);
 		SerializerRead reader = new();
 		reader.init(index);
 		if (!reader.read(out int bundleCount) || bundleCount < 0)
@@ -286,12 +286,11 @@ public abstract class PlatformBase
 			{
 				return null;
 			}
-			// 一个包只归入第一个匹配的启动组。
-			for (int group = 0; group < startup.Count; ++group)
+			foreach (string prefix in startup)
 			{
-				if (assets.Exists(asset => asset.StartsWith(startup[group], StringComparison.OrdinalIgnoreCase)))
+				if (assets.Exists(asset => asset.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
 				{
-					startupIndex.Add(bundle, group);
+					startupBundles.Add(bundle);
 					break;
 				}
 			}
@@ -300,36 +299,19 @@ public abstract class PlatformBase
 				selectedBundles.Add(bundle);
 			}
 		}
-		List<string>[] groups = new List<string>[startup.Count];
-		long[] sizes = new long[startup.Count];
 		foreach (string file in findFilesNonAlloc(path, ASSET_BUNDLE_SUFFIX))
 		{
 			string relative = file.removeStart(path);
 			string name = mTarget == BuildTarget.WebGL ? removeAssetBundleHash(relative) : relative;
-			if (startupIndex.TryGetValue(name, out int group))
+			if (startupBundles.Contains(name))
 			{
-				(groups[group] ??= new()).Add(relative);
-				sizes[group] += getFileSize(file);
+				mStartupBundles.Add(relative);
 			}
 			else if (selectedBundles.Contains(relative) || selectedBundles.Contains(name))
 			{
 				result.Add(relative);
 			}
 		}
-		long limit = FrameSettings.getStartupDownloadMaxBytes();
-		long total = 0;
-		for (int i = 0; i < groups.Length; ++i)
-		{
-			if (groups[i] == null) continue;
-			if (limit > 0 && total + sizes[i] > limit)
-			{
-				result.AddRange(groups[i]);
-				continue;
-			}
-			total += sizes[i];
-			mStartupBundles.AddRange(groups[i]);
-		}
-		if (startup.Count > 0) log($"启动下载 {mStartupBundles.Count} 个资源包，共 {total} 字节");
 		result.Sort(StringComparer.Ordinal);
 		return result;
 	}
