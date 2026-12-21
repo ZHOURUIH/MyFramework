@@ -19,6 +19,10 @@ public class FrameSettings : ScriptableObject
 	public Vector2Int UISizeMobile = new(1920, 1080);
 	[Tooltip("允许动态下载的目录列表,GameResources下的相对路径,此列表中的文件不会打包到包体中,也不会在游戏启动时从服务器下载,而是在加载资源时才会进行下载")]
 	public List<string> DynamicDownloadList = new();
+	[Tooltip("启动下载目录，按优先级排列，路径相对 GameResources，末尾 * 表示前缀匹配。资源不进安装包，同名动态目录优先启动下载。")]
+	public List<string> StartupDownloadList = new();
+	[Tooltip("启动下载组总字节上限，0 不限。超出预算的整组改为按需下载。")]
+	public long StartupDownloadMaxBytes;
 	[Tooltip("需要热更的asmdef列表,需要注意顺序,被依赖的asmdef需要排在前面,启动的主要程序集名字固定为HotFix")]
 	public List<string> HotFixList = new() { "Frame_HotFix", "HotFix" };
 	[Tooltip("安卓插件的包名,也就是自己的安卓工程代码中定义的包名,用于在C#中访问java代码")]
@@ -74,6 +78,8 @@ public class FrameSettings : ScriptableObject
 	{
 		return get().DynamicDownloadList;
 	}
+	public static List<string> getStartupDownloadList() { return get().StartupDownloadList; }
+	public static long getStartupDownloadMaxBytes() { return get().StartupDownloadMaxBytes; }
 	public static List<string> getHotFixList()
 	{
 		FrameSettings instance = get();

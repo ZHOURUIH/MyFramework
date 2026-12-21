@@ -28,6 +28,7 @@ using static FrameBaseUtility;
 
 public abstract class PlatformBase
 {
+	private readonly List<string> mStartupBundles = new();
 	public static string BUILD_TEMP_PATH = F_ASSETS_PATH + "../BuildTemp/";
 	public static string INSTALL_TIME_TEMP_PATH = F_ASSETS_PATH + "../InstallTimeTemp/";
 	public IObjectStorageSystem mObjectStorageSystem;           // 用于上传文件下载文件的对象,访问对象存储的
@@ -200,6 +201,8 @@ public abstract class PlatformBase
 		{
 			return false;
 		}
+		// 远端保留全量清单，安装包只列实际随包的资源。
+		if (!includeDynamicAssets && mEnableHotFix) bundles.AddRange(mStartupBundles);
 		string content = generateResourceFileList(path, null, includeDynamicAssets ? null : bundles);
 		writeTxtFile(path + FILE_LIST, content);
 		return true;
@@ -245,7 +248,19 @@ public abstract class PlatformBase
 	private List<string> resolveDynamicDownloadBundles(string path, List<string> directories)
 	{
 		List<string> result = new();
-		if (directories.Count == 0)
+		mStartupBundles.Clear();
+		List<string> startup = new();
+		foreach (string entry in FrameSettings.getStartupDownloadList())
+		{
+			string directory = entry?.Trim().rightToLeft();
+			if (string.IsNullOrEmpty(directory) || directory == "*")
+			{
+				logError("启动下载目录不能为空或单独使用 *");
+				return null;
+			}
+			startup.Add(directory.EndsWith("*") ? directory[..^1] : directory.TrimEnd('/') + "/");
+		}
+		if (directories.Count == 0 && startup.Count == 0)
 		{
 			return result;
 		}
@@ -256,6 +271,7 @@ public abstract class PlatformBase
 		}
 		HashSet<string> selectedDirectories = new(directories.ConvertAll(directory => directory.TrimEnd('/')), StringComparer.OrdinalIgnoreCase);
 		HashSet<string> selectedBundles = new(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, int> startupIndex = new(StringComparer.OrdinalIgnoreCase);
 		SerializerRead reader = new();
 		reader.init(index);
 		if (!reader.read(out int bundleCount) || bundleCount < 0)
@@ -270,20 +286,50 @@ public abstract class PlatformBase
 			{
 				return null;
 			}
+			// 一个包只归入第一个匹配的启动组。
+			for (int group = 0; group < startup.Count; ++group)
+			{
+				if (assets.Exists(asset => asset.StartsWith(startup[group], StringComparison.OrdinalIgnoreCase)))
+				{
+					startupIndex.Add(bundle, group);
+					break;
+				}
+			}
 			if (assets.Exists(asset => matchesDynamicDirectory(asset, selectedDirectories)))
 			{
 				selectedBundles.Add(bundle);
 			}
 		}
+		List<string>[] groups = new List<string>[startup.Count];
+		long[] sizes = new long[startup.Count];
 		foreach (string file in findFilesNonAlloc(path, ASSET_BUNDLE_SUFFIX))
 		{
 			string relative = file.removeStart(path);
-			if (selectedBundles.Contains(relative) ||
-				(mTarget == BuildTarget.WebGL && selectedBundles.Contains(removeAssetBundleHash(relative))))
+			string name = mTarget == BuildTarget.WebGL ? removeAssetBundleHash(relative) : relative;
+			if (startupIndex.TryGetValue(name, out int group))
+			{
+				(groups[group] ??= new()).Add(relative);
+				sizes[group] += getFileSize(file);
+			}
+			else if (selectedBundles.Contains(relative) || selectedBundles.Contains(name))
 			{
 				result.Add(relative);
 			}
 		}
+		long limit = FrameSettings.getStartupDownloadMaxBytes();
+		long total = 0;
+		for (int i = 0; i < groups.Length; ++i)
+		{
+			if (groups[i] == null) continue;
+			if (limit > 0 && total + sizes[i] > limit)
+			{
+				result.AddRange(groups[i]);
+				continue;
+			}
+			total += sizes[i];
+			mStartupBundles.AddRange(groups[i]);
+		}
+		if (startup.Count > 0) log($"启动下载 {mStartupBundles.Count} 个资源包，共 {total} 字节");
 		result.Sort(StringComparer.Ordinal);
 		return result;
 	}
@@ -768,6 +814,7 @@ public abstract class PlatformBase
 		createDir(BUILD_TEMP_PATH);
 		createDir(INSTALL_TIME_TEMP_PATH);
 		HashSet<string> dynamicBundles = getPackedDynamicBundles();
+		if (mEnableHotFix) dynamicBundles.UnionWith(mStartupBundles);
 		foreach (string file in findFilesNonAlloc(F_STREAMING_ASSETS_PATH))
 		{
 			BACKUP_TARGET backupDest = BACKUP_TARGET.BUILD_TEMP;
