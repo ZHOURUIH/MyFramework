@@ -249,16 +249,16 @@ public abstract class PlatformBase
 	{
 		List<string> result = new();
 		mStartupBundles.Clear();
-		List<string> startup = new();
+		HashSet<string> startup = new(StringComparer.OrdinalIgnoreCase);
 		foreach (string entry in FrameSettings.getStartupDownloadList())
 		{
 			string directory = entry?.Trim().rightToLeft();
-			if (string.IsNullOrEmpty(directory) || directory == "*")
+			if (string.IsNullOrEmpty(directory) || !Directory.Exists(F_GAME_RESOURCES_PATH + directory))
 			{
-				logError("启动下载目录不能为空或单独使用 *");
+				logError("StartupDownloadList 需要填写 GameResources 下的文件夹，当前配置项 " + directory);
 				return null;
 			}
-			startup.Add(directory.EndsWith("*") ? directory[..^1] : directory.TrimEnd('/') + "/");
+			startup.Add(directory.TrimEnd('/'));
 		}
 		if (directories.Count == 0 && startup.Count == 0)
 		{
@@ -286,15 +286,11 @@ public abstract class PlatformBase
 			{
 				return null;
 			}
-			foreach (string prefix in startup)
+			if (startup.Count > 0 && assets.Exists(asset => matchesDynamicDirectory(asset, startup)))
 			{
-				if (assets.Exists(asset => asset.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
-				{
-					startupBundles.Add(bundle);
-					break;
-				}
+				startupBundles.Add(bundle);
 			}
-			if (assets.Exists(asset => matchesDynamicDirectory(asset, selectedDirectories)))
+			else if (assets.Exists(asset => matchesDynamicDirectory(asset, selectedDirectories)))
 			{
 				selectedBundles.Add(bundle);
 			}
