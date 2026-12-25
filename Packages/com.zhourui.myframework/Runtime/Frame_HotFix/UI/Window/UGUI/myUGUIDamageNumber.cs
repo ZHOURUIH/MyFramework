@@ -66,6 +66,7 @@ public class myUGUIDamageNumber : myUGUIObject
 	{
 		// 为了尽量确保ImageAtlasPath中记录的图集路径与图集完全一致,在销毁窗口时还原初始的图片
 		// 这样在重复使用当前物体时在校验图集路径时不会出错,但是如果在当前物体使用过程中销毁了原始的图片,则可能会报错
+		clearNumber();
 		mRenderer.mImage = mOriginSprite;
 		setAlpha(1.0f);
 		mAtlasManager.unloadAtlas(ref mOriginAtlasPtr);
@@ -100,9 +101,13 @@ public class myUGUIDamageNumber : myUGUIObject
 	}
 	public float getNumberTotalWidth(long num)
 	{
-		using var a = new ListScope<byte>(out var list);
-		splitNumber(num, list);
-		return list.count() * (mRenderer.getNumberWidth() + mRenderer.getInterval()) - mRenderer.getInterval();
+		int count = 1;
+		while (num >= 10)
+		{
+			num /= 10;
+			++count;
+		}
+		return count * (mRenderer.getNumberWidth() + mRenderer.getInterval()) - mRenderer.getInterval();
 	}
 	// pos是屏幕上的坐标,数字和标记一起显示,extraFlags中的对象需要从对象池中创建
 	public void addDamageNumber(Vector3 pos, float scale, long num, bool showNumber, List<DamageNumberFlag> extraFlags, float speed, 

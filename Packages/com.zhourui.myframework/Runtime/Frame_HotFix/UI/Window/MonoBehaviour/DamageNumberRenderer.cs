@@ -26,14 +26,32 @@ public class DamageNumberRenderer : MonoBehaviour
 	protected DOCKING_POSITION mDocking = DOCKING_POSITION.CENTER;
 	protected Mesh mMesh;
 	protected const int mMaxNumberCount = 10000;		// 最多只支持同时显示1万个数字,因为单个模型的索引数量限制在65535
-	protected SpriteVertex[] mVertices = new SpriteVertex[mMaxNumberCount * 4];
-	protected int[] mIndices = new int[mMaxNumberCount * 6];
+	protected SpriteVertex[] mVertices;
+	protected int[] mIndices;
+	private static readonly VertexAttributeDescriptor[] mLayout =
+	{
+		new(VertexAttribute.Position, VertexAttributeFormat.Float32, 2),
+		new(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2),
+	};
+	private const MeshUpdateFlags FLAGS = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers;
 	void Awake()
 	{
 		mCanvasRenderer = GetComponent<CanvasRenderer>();
-		mMesh = new Mesh();
-		mMesh.MarkDynamic();
 		mCanvasRenderer.SetMaterial(mMaterial != null ? mMaterial : Canvas.GetDefaultCanvasMaterial(), null);
+	}
+	void OnDestroy()
+	{
+		if (mMesh != null)
+		{
+			Destroy(mMesh);
+		}
+	}
+	// 按实际字符数扩容,只在扩容时创建顶点布局和索引
+	protected void resizeBuffer(int count)
+	{
+		int capacity = Mathf.Min(mMaxNumberCount, Mathf.NextPowerOfTwo(Mathf.Max(64, count)));
+		mVertices = new SpriteVertex[capacity * 4];
+		mIndices = new int[capacity * 6];
 		// 由于索引都是相对固定的,所以可以预先计算好
 		for (int i = 0; i < mIndices.Length / 6; ++i)
 		{
@@ -44,6 +62,13 @@ public class DamageNumberRenderer : MonoBehaviour
 			mIndices[i * 6 + 4] = i * 4 + 3;
 			mIndices[i * 6 + 5] = i * 4 + 2;
 		}
+		if (mMesh == null)
+		{
+			mMesh = new Mesh();
+			mMesh.MarkDynamic();
+		}
+		mMesh.SetVertexBufferParams(mVertices.Length, mLayout);
+		mMesh.SetIndices(mIndices, MeshTopology.Triangles, 0, false);
 	}
 	public void setNumberSpriteList(SpriteData[] spriteList)
 	{
@@ -102,33 +127,51 @@ public class DamageNumberRenderer : MonoBehaviour
 	public float getInterval() { return mInterval; }
 	public void LateUpdate()
 	{
-		if (mNumberSpriteList.isEmpty())
+		if (mDamageItems.Count == 0 && mVertCount == 0)
 		{
+			mDamageNumberCount = 0;
 			return;
 		}
-		mDamageNumberCount = mDamageItems.Count;
+		int countToDraw = 0;
+		int previous = mVertCount;
+		mDamageNumberCount = 0;
 		{
 			using var a = new ProfilerScope(0);
 			float dt = Time.deltaTime;
-			for (int i = 0; i < mDamageNumberCount; ++i)
+			// 保持显示顺序,一次移除所有过期数字
+			for (int i = 0; i < mDamageItems.Count; ++i)
 			{
 				DamageNumberData item = mDamageItems[i];
 				item.mCurTime += dt * item.mSpeed;
-				if (item.mCurTime < item.mKeyFrameMaxTime)
+				if (item.mCurTime >= item.mKeyFrameMaxTime)
 				{
-					updateDamage(item);
+					UN_CLASS(item);
+					continue;
 				}
-				else
-				{
-					UN_CLASS(mDamageItems.removeAt(i--));
-					--mDamageNumberCount;
-				}
+				if (item.mPositionKeyFrames != null || item.mScaleKeyFrames != null) updateDamage(item);
+				if (mDamageNumberCount != i) mDamageItems[mDamageNumberCount] = item;
+				++mDamageNumberCount;
+				countToDraw += item.mNumbers.Count + item.mExtraFlags.Count;
+			}
+			if (mDamageNumberCount < mDamageItems.Count)
+			{
+				mDamageItems.RemoveRange(mDamageNumberCount, mDamageItems.Count - mDamageNumberCount);
 			}
 		}
-
+		mVertCount = 0;
+		if (countToDraw == 0)
+		{
+			if (previous != 0) mCanvasRenderer.SetMesh(null);
+			return;
+		}
+		countToDraw = Mathf.Min(countToDraw, mMaxNumberCount);
+		if (mVertices == null || mVertices.Length < countToDraw * 4)
+		{
+			resizeBuffer(countToDraw);
+			previous = 0;
+		}
 		{
 			using var a = new ProfilerScope(0);
-			mVertCount = 0;
 			float step = mNumberWidth + mInterval;
 			for (int j = 0; j < mDamageNumberCount; ++j)
 			{
@@ -138,12 +181,11 @@ public class DamageNumberRenderer : MonoBehaviour
 				float posX = item.mPosition.x;
 				float posY = item.mPosition.y;
 				// 显示标记,要避免标记挡住数字的情况,所以都是在数字背后显示
-				int flagCount = item.mExtraFlags.count();
-				int count = item.mNumbers.count();
-				if (mVertCount + ((flagCount + count) << 2) >= mVertices.Length)
+				int flagCount = item.mExtraFlags.Count;
+				int count = item.mNumbers.Count;
+				if (mVertCount + ((flagCount + count) << 2) > mVertices.Length)
 				{
-					logWarning("已经超出了顶点上限,最多只允许" + mVertices.Length.IToS() + "个顶点");
-					return;
+					break;
 				}
 				for (int i = 0; i < flagCount; ++i)
 				{
@@ -216,16 +258,11 @@ public class DamageNumberRenderer : MonoBehaviour
 			}
 		}
 
-		if (mMesh.vertexCount != mVertCount)
+		if (previous != mVertCount)
 		{
-			mMesh.Clear();
-			mMesh.SetVertexBufferParams(mVertCount,
-				new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 2),
-				new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2));
+			mMesh.SetSubMesh(0, new SubMeshDescriptor(0, mVertCount / 4 * 6) { vertexCount = mVertCount }, FLAGS);
 		}
-		mMesh.SetIndices(mIndices, 0, mVertCount / 4 * 6, MeshTopology.Triangles, 0, false);
-		mMesh.SetVertexBufferData(mVertices, 0, 0, mVertCount, 0,
-			MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers);
+		mMesh.SetVertexBufferData(mVertices, 0, 0, mVertCount, 0, FLAGS);
 		mCanvasRenderer.SetMesh(mMesh);
 	}
 	//------------------------------------------------------------------------------------------------------------------------------
@@ -239,7 +276,7 @@ public class DamageNumberRenderer : MonoBehaviour
 		{
 			float[] posTimeList = data.mPositionTimeList;
 			Vector3[] posList = data.mPositionList;
-			int index0 = findValueIndex(posTimeList, curTime, data.mLastPositionKeyIndex);
+			int index0 = findValueIndex(posTimeList, curTime, data.mLastPositionKeyIndex, data.mPositionKeyFrames.Count);
 			data.mLastPositionKeyIndex = index0;
 			Vector3 startValue0 = posList[index0];
 			if (index0 < data.mPositionKeyFrames.Count - 1)
@@ -254,7 +291,7 @@ public class DamageNumberRenderer : MonoBehaviour
 		{
 			float[] scaleTimeList = data.mScaleTimeList;
 			Vector3[] scaleList = data.mScaleList;
-			int index1 = findValueIndex(scaleTimeList, curTime, data.mLastScaleKeyIndex);
+			int index1 = findValueIndex(scaleTimeList, curTime, data.mLastScaleKeyIndex, data.mScaleKeyFrames.Count);
 			data.mLastScaleKeyIndex = index1;
 			Vector3 startValue1 = scaleList[index1];
 			if (index1 < data.mScaleKeyFrames.Count - 1)
@@ -267,11 +304,14 @@ public class DamageNumberRenderer : MonoBehaviour
 	// 快速地找到当前位于哪两个时间点之间,因为时间是单调递增的,所以比正常的查找要简化一些
 	protected static int findValueIndex(float[] timeList, float curTime, int startIndex)
 	{
+		return findValueIndex(timeList, curTime, startIndex, timeList.Length);
+	}
+	private static int findValueIndex(float[] timeList, float curTime, int startIndex, int count)
+	{
 		if (timeList[startIndex] > curTime)
 		{
 			return (startIndex - 1).clampMin();
 		}
-		int count = timeList.Length;
 		for (int i = startIndex + 1; i < count; ++i)
 		{
 			if (timeList[i] > curTime)

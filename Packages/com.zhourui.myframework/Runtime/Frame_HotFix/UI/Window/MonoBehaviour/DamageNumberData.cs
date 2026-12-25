@@ -69,6 +69,7 @@ public class DamageNumberData : ClassObject
 	public void setPositionKeyframes(Dictionary<float, Vector3> keyframes)
 	{
 		mPositionKeyFrames = keyframes;
+		mLastPositionKeyIndex = 0;
 		if (mPositionKeyFrames.isEmpty())
 		{
 			return;
@@ -91,6 +92,7 @@ public class DamageNumberData : ClassObject
 	public void setScaleKeyframes(Dictionary<float, Vector3> keyframes)
 	{
 		mScaleKeyFrames = keyframes;
+		mLastScaleKeyIndex = 0;
 		if (mScaleKeyFrames.isEmpty())
 		{
 			return;
@@ -112,17 +114,15 @@ public class DamageNumberData : ClassObject
 	}
 	public void init()
 	{
-		if (!mPositionTimeList.isEmpty())
+		// 数组会随对象池复用,只取本次关键帧的有效长度
+		int positionCount = mPositionKeyFrames.count();
+		int scaleCount = mScaleKeyFrames.count();
+		mKeyFrameMaxTime = positionCount > 0 ? mPositionTimeList[positionCount - 1] : 1.0f;
+		if (scaleCount > 0)
 		{
-			mKeyFrameMaxTime = mPositionTimeList[^1];
-			if (!mPositionTimeList[^1].isEqual(mScaleTimeList[^1]))
-			{
-				logError("两个关键帧的最大时间需要一致!");
-			}
-		}
-		else
-		{
-			mKeyFrameMaxTime = 1.0f;
+			float scaleTime = mScaleTimeList[scaleCount - 1];
+			if (positionCount == 0) mKeyFrameMaxTime = scaleTime;
+			else if (!mKeyFrameMaxTime.isEqual(scaleTime)) logError("两个关键帧的最大时间需要一致!");
 		}
 		mPosition = mPositionOffset;
 		mScale = mScaleOffset;
